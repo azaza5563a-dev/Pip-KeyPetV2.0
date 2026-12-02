@@ -21,7 +21,9 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           . /opt/esp/idf/export.sh
-          cd firmware && idf.py -B build-release build
+          cd firmware
+          idf.py -B build-release reconfigure || idf.py -B build-release reconfigure || idf.py -B build-release reconfigure
+          idf.py -B build-release build
       - name: Pack for the panel
         shell: bash
         run: |
