@@ -214,6 +214,16 @@ details p{margin:8px 0 0}
             <div class="range"><input type="range" id="bright" min="10" max="100" step="5" value="80"><output id="brightOut">80%</output></div></div>
           <div><label for="theme">Оформление</label>
             <select id="theme"><option value="1">Приборка — строгое, с оранжевым</option><option value="3">Диагностика — ретро-терминал</option></select></div>
+          <div><label for="eyes">Глаза</label>
+            <select id="eyes"><option value="0">Классика — белые с тёмным зрачком</option><option value="1">Аниме — большие синие, с бликами</option><option value="2">Кот — жёлтые, зрачок-щель</option><option value="3">Коза — янтарные, зрачок-прямоугольник</option><option value="4">Сердечки — зрачки-сердца</option><option value="5">Гипноз — вращающаяся спираль</option><option value="6">Робот — голубые, квадратный зрачок</option><option value="7">Бусинки — тёмные, блестящие</option></select>
+            <p class="muted" id="eyesNote"></p></div>
+        </div>
+
+        <div class="card">
+          <h3>Время</h3>
+          <p class="muted" id="clockNow">На брелоке: —</p>
+          <div class="row"><button class="main" id="syncTime">Поставить время с этого устройства</button><span class="saved" id="savedTime">Готово</span></div>
+          <p class="muted">У брелока нет батарейки для часов: после полной разрядки или выключения время сбивается (показывает 1970 год). Здесь оно ставится по часам и часовому поясу этого устройства; если на брелоке время не задано, панель поставит его сама при подключении. Руками то же самое делается на брелоке: приложение «Время» в меню (поле выбирается касанием или верхней кнопкой, «-» и «+» меняют).</p>
         </div>
 
         <div class="card">
@@ -354,7 +364,7 @@ async function openPort(p) {
   readLoop();
   state('По кабелю', true);
   /* opening the port may reset the keychain: ask until it answers (it boots in ~4 s) */
-  cfg = null;
+  cfg = null; autoSynced = false;
   const ask = setInterval(() => { if (cfg || !port) clearInterval(ask); else send('config'); }, 1000);
 }
 async function closePort() {
@@ -412,9 +422,27 @@ function fill() {
   $('bright').value = cfg.bright; $('brightOut').textContent = cfg.bright + '%';
   $('eco').checked = !!cfg.eco;
   $('theme').value = cfg.theme; $('privacy').value = cfg.privacy;
+  $('eyes').value = cfg.eyes ?? 0; $('eyes').disabled = cfg.eyes === undefined;
+  $('eyesNote').textContent = cfg.eyes === undefined ? 'Нужна свежая прошивка: обновите брелок на вкладке «Прошить».' : '';
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
+  showClock();
+  if (cfg.utc !== undefined && cfg.utc < 1735689600 && !autoSynced) { autoSynced = true; syncTime(); }
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
+}
+let autoSynced = false;
+function showClock() {
+  const ok = cfg.utc !== undefined;
+  $('syncTime').disabled = !ok;
+  if (!ok) { $('clockNow').textContent = 'Нужна свежая прошивка: обновите брелок на вкладке «Прошить».'; return; }
+  if (cfg.utc < 1735689600) { $('clockNow').textContent = 'На брелоке время не задано (показывает 1970 год).'; return; }
+  const z = cfg.tz, a = Math.abs(z), zone = `UTC${z < 0 ? '-' : '+'}${Math.floor(a / 60)}${a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''}`;
+  $('clockNow').textContent = `На брелоке: ${new Date((cfg.utc + z * 60) * 1000).toISOString().replace('T', ' ').slice(0, 16)} (${zone})`;
+}
+async function syncTime() {
+  await send(`time ${Math.floor(Date.now() / 1000)} ${-new Date().getTimezoneOffset()}`);
+  await send('config');
+  flashSaved('savedTime');
 }
 const flashSaved = id => { $(id).classList.add('show'); setTimeout(() => $(id).classList.remove('show'), 1500); };
 $('saveName').onclick = () => { send(`name ${clean($('first').value)}|${clean($('last').value)}|${clean($('org').value)}`); flashSaved('savedName'); };
@@ -426,6 +454,8 @@ $('power').onchange = e => send('power ' + e.target.value);
 $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));
 $('theme').onchange = e => send('theme ' + e.target.value);
+$('syncTime').onclick = syncTime;
+$('eyes').onchange = e => send('eyes ' + e.target.value);
 $('privacy').onchange = e => send('privacy ' + e.target.value);
 $('feats').onchange = e => send(`feat ${e.target.id.slice(1)} ${e.target.checked ? 1 : 0}`);
 

@@ -183,6 +183,17 @@ static float glyph(int icon, float x, float y)
         for (int i = 0; i < 5; i++) d = fminf(d, segment(x, y, p[i][0] * 1.1f, p[i][1] * 1.1f, p[i + 1][0] * 1.1f, p[i + 1][1] * 1.1f, 4.5f));
         return d;
     }
+    case ICON_CALC: { /* a calculator: the body with a display and a grid of keys cut out */
+        float body = box(x, y, 31, 40, 9), screen = box(x, y - 22, 21, 8, 3), keys = 1e9f;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) keys = fminf(keys, box(x - (c - 1) * 15.0f, y - (r - 1) * 15.0f + 12, 4.5f, 4.5f, 2));
+        return fmaxf(body, -fminf(screen, keys));
+    }
+    case ICON_SETTIME: { /* a clock face with a plus: the hands can be set */
+        float d = fminf(ring(x, y, 31, 4.5f), fminf(segment(x, y, 0, 0, 0, -19, 4), segment(x, y, 0, 0, 13, 8, 4)));
+        float plus = fminf(box(x - 33, y + 31, 11, 3.5f, 1.5f), box(x - 33, y + 31, 3.5f, 11, 1.5f));
+        return fminf(d, plus);
+    }
     case ICON_NOISE: { /* a sound wave as five level bars */
         static const float hs[5] = {10, 22, 34, 24, 14};
         float d = 1e9f;

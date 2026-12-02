@@ -1,5 +1,6 @@
 /* The menu's apps. Each one builds its screen in open() and cleans its timers in close().
    Colours, fonts, the clock face and the meters come from the current theme (theme.h). */
+#include "calc.h"
 #include "doodle.h"
 #include "maze.h"
 #include "mic.h"
@@ -8,6 +9,7 @@
 #include "profile.h"
 #include "shell.h"
 #include "theme.h"
+#include "timeset.h"
 #include "voice.h"
 #include <math.h>
 #include <stdio.h>
@@ -2270,6 +2272,180 @@ static void dc_open(lv_obj_t *scr)
     dc.timer = lv_timer_create(dc_step, 16, NULL);
 }
 
+/* ================= калькулятор: ui/calc.h does the arithmetic, this is the keypad ================= */
+
+static struct { lv_obj_t *disp, *expr; calc_t c; } cc;
+
+static void calc_show(void)
+{
+    static const char *const ops[] = {"", "+", "-", "x", "/"};
+    char t[32], e[40] = "";
+    calc_text(&cc.c, t, sizeof t);
+    lv_label_set_text(cc.disp, th_label(t));
+    if (cc.c.op && !cc.c.err) {
+        char a[24];
+        calc_format(cc.c.acc, a, sizeof a);
+        snprintf(e, sizeof e, "%s %s", a, ops[cc.c.op]);
+    }
+    lv_label_set_text(cc.expr, e);
+}
+
+static void calc_press(lv_event_t *e)
+{
+    calc_key(&cc.c, (int)(intptr_t)lv_event_get_user_data(e));
+    calc_show();
+}
+
+static void calc_open(lv_obj_t *scr)
+{
+    /* the theme fonts have no multiplication or division signs: plain ASCII on the keys */
+    static const struct { const char *t; int k; int kind; } keys[20] = {
+        {"C", CK_CLR, 1}, {"+/-", CK_NEG, 1}, {"%", CK_PCT, 1}, {"/", CK_DIV, 2},
+        {"7", CK_7, 0},   {"8", CK_8, 0},     {"9", CK_9, 0},   {"x", CK_MUL, 2},
+        {"4", CK_4, 0},   {"5", CK_5, 0},     {"6", CK_6, 0},   {"-", CK_SUB, 2},
+        {"1", CK_1, 0},   {"2", CK_2, 0},     {"3", CK_3, 0},   {"+", CK_ADD, 2},
+        {"0", CK_0, 0},   {".", CK_DOT, 0},   {"<", CK_DEL, 1}, {"=", CK_EQ, 3},
+    };
+    const int kw = 64, kh = 50, gap = 6, x0 = (SCR - (4 * kw + 3 * gap)) / 2, y0 = 128;
+    calc_reset(&cc.c);
+    cc.expr = th_text_at(scr, th->small, th->dim, "", -1, 40);
+    cc.disp = th_text(scr, th->body, th->text, "0");
+    lv_obj_set_width(cc.disp, 252);
+    lv_obj_set_style_text_align(cc.disp, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(cc.disp, LV_ALIGN_TOP_MID, 0, 74);
+    for (int i = 0; i < 20; i++) {
+        lv_obj_t *b = lv_button_create(scr);
+        lv_obj_set_size(b, kw, kh);
+        lv_obj_set_pos(b, x0 + (i % 4) * (kw + gap), y0 + (i / 4) * (kh + gap));
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_set_style_radius(b, th->radius, 0);
+        uint32_t fill = keys[i].kind == 3 ? th->good : keys[i].kind == 2 ? th->accent : keys[i].kind == 1 ? th->faint : th->panel;
+        lv_obj_set_style_bg_color(b, lv_color_hex(fill), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        if (keys[i].kind < 2) {
+            lv_obj_set_style_border_width(b, 2, 0);
+            lv_obj_set_style_border_color(b, lv_color_hex(th->faint), 0);
+        }
+        lv_obj_add_event_cb(b, calc_press, LV_EVENT_CLICKED, (void *)(intptr_t)keys[i].k);
+        lv_obj_t *l = th_text(b, th->body, keys[i].kind >= 2 ? th->bg : th->text, keys[i].t);
+        lv_obj_center(l);
+    }
+    calc_show();
+}
+
+/* ================= время: set the clock by hand (the board has no battery clock; the iPhone sets it for you, nobody else) ================= */
+
+static struct {
+    lv_obj_t *f[TS_FIELDS], *hint;
+    int sel, tz;
+    int64_t utc;
+    lv_timer_t *timer;
+} tsa;
+
+static void ts_refresh(void)
+{
+    ts_civil_t c = ts_split(tsa.utc + (int64_t)tsa.tz * 60);
+    char z[20];
+    int a = tsa.tz < 0 ? -tsa.tz : tsa.tz;
+    if (a % 60) snprintf(z, sizeof z, "UTC%c%d:%02d", tsa.tz < 0 ? '-' : '+', a / 60, a % 60);
+    else snprintf(z, sizeof z, "UTC%c%d", tsa.tz < 0 ? '-' : '+', a / 60);
+    lv_label_set_text_fmt(tsa.f[TS_HOUR], "%02d", c.hour);
+    lv_label_set_text_fmt(tsa.f[TS_MIN], "%02d", c.min);
+    lv_label_set_text_fmt(tsa.f[TS_DAY], "%02d", c.day);
+    lv_label_set_text_fmt(tsa.f[TS_MON], "%02d", c.mon);
+    lv_label_set_text_fmt(tsa.f[TS_YEAR], "%d", c.year);
+    lv_label_set_text(tsa.f[TS_TZ], z);
+    for (int i = 0; i < TS_FIELDS; i++) lv_obj_set_style_text_color(tsa.f[i], lv_color_hex(i == tsa.sel ? th->accent : th->text), 0);
+    lv_label_set_text(tsa.hint, ts_is_real(shell_utc_time()) ? th_label("тап по полю, потом - и +") : th_label("время не задано: поставьте"));
+}
+
+static void ts_sync(void) /* the live clock, unless it was never set: then the default date stays on the screen */
+{
+    int64_t now = shell_utc_time();
+    if (ts_is_real(now)) tsa.utc = now;
+    tsa.tz = shell_tz_min();
+}
+
+static void ts_tick(lv_timer_t *t)
+{
+    (void)t;
+    ts_sync();
+    ts_refresh();
+}
+
+static void ts_pick(lv_event_t *e)
+{
+    tsa.sel = (int)(intptr_t)lv_event_get_user_data(e);
+    ts_refresh();
+}
+
+static void ts_change(int delta) /* one step on the chosen field, set at once */
+{
+    ts_sync();
+    if (!ts_is_real(tsa.utc)) tsa.utc = ts_default_utc();
+    ts_step(&tsa.utc, &tsa.tz, tsa.sel, delta);
+    shell_clock_set(tsa.utc, tsa.tz);
+    ts_refresh();
+}
+static void ts_minus(lv_event_t *e) { (void)e, ts_change(-1); }
+static void ts_plus(lv_event_t *e) { (void)e, ts_change(1); }
+
+static bool ts_button(int id)
+{
+    if (id != PIP_BTN_PWR) return false;
+    tsa.sel = (tsa.sel + 1) % TS_FIELDS; /* the top key: the next field */
+    ts_refresh();
+    return true;
+}
+
+static lv_obj_t *ts_row(lv_obj_t *scr, int y)
+{
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    return row;
+}
+
+static lv_obj_t *ts_field(lv_obj_t *row, int field, const lv_font_t *font)
+{
+    lv_obj_t *l = tsa.f[field] = th_text(row, font, th->text, "");
+    lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(l, 10);
+    lv_obj_add_event_cb(l, ts_pick, LV_EVENT_CLICKED, (void *)(intptr_t)field);
+    return l;
+}
+
+static void ts_open(lv_obj_t *scr)
+{
+    tsa.sel = TS_HOUR;
+    tsa.utc = ts_default_utc();
+    ts_sync();
+    lv_obj_t *r1 = ts_row(scr, 62);
+    ts_field(r1, TS_HOUR, th->digits);
+    th_text(r1, th->digits, th->dim, ":");
+    ts_field(r1, TS_MIN, th->digits);
+    lv_obj_t *r2 = ts_row(scr, 190);
+    ts_field(r2, TS_DAY, th->body);
+    th_text(r2, th->body, th->dim, ".");
+    ts_field(r2, TS_MON, th->body);
+    th_text(r2, th->body, th->dim, ".");
+    ts_field(r2, TS_YEAR, th->body);
+    lv_obj_t *r3 = ts_row(scr, 240);
+    ts_field(r3, TS_TZ, th->body);
+    th_button_at(scr, SCR / 2 - 120, 306, 100, "-", false, ts_minus);
+    th_button_at(scr, SCR / 2 + 20, 306, 100, "+", true, ts_plus);
+    tsa.hint = th_text_at(scr, th->small, th->dim, "", -1, 378);
+    ts_refresh();
+    tsa.timer = lv_timer_create(ts_tick, 1000, NULL);
+}
+
+static void ts_close(void) { lv_timer_delete(tsa.timer); }
+
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
 
 const app_t apps[] = {
@@ -2283,6 +2459,8 @@ const app_t apps[] = {
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .color = 0xFF4245, .open = sw_open, .close = sw_close,
      .button = sw_button, .awake = true},
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .awake = true},
+    {.id = "calc", .name = "Калькулятор", .icon = ICON_CALC, .color = 0xFF9F0A, .open = calc_open, .awake = true},
+    {.id = "settime", .name = "Время", .icon = ICON_SETTIME, .color = 0x64D2FF, .open = ts_open, .close = ts_close, .button = ts_button, .awake = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0xDB34F2, .open = games_open},
     {.id = "style", .name = "Стиль", .icon = ICON_THEME, .color = 0x3CD3FE, .open = style_open, .button = style_button},
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .color = 0xFF375F, .open = phone_notify_open, .close = phone_notify_close,

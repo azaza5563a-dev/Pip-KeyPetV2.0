@@ -33,6 +33,9 @@ bool pip_pet_restore(const void *data, size_t size);
 enum { PIP_F_SHAKE, PIP_F_BLOW, PIP_F_FACEDOWN, PIP_F_VOICE, PIP_F_BATTERY, PIP_F_TIME, PIP_F_NOISE, PIP_F_COUNT };
 void pip_feature(int f, bool on);
 bool pip_feature_on(int f);
+void pip_eye_style(int style);             /* eyestyle.h: EYES_*, another look for the same eyes; out of range = classic */
+int pip_eye_style_get(void);
+const char *pip_eye_style_id(int style);
 void *pip_pet(void); /* the live pet_t (pet.h), for the debug page */
 void pip_dev(bool on);                    /* developer mode: a wireframe of the eyes and a HUD over the face (for filming) */
 bool pip_dev_on(void);

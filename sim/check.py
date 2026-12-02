@@ -42,11 +42,35 @@ def check(name, cond, info):
 ok = True
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
+for name, what in (("calc_test", "calculator arithmetic"), ("time_test", "setting the clock by hand")):
+    r = subprocess.run([os.path.join(os.path.dirname(sim), name)], capture_output=True, text=True)
+    ok &= check(f"{what} ({name})", r.returncode == 0, r.stderr.strip())
 imgs = {n: run(e, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
 left, right, up = (eyes(imgs[n]) for n in ("left", "right", "up"))
 pl, pr, pu = (pupils(imgs[n]) for n in ("left", "right", "up"))
 ok &= check("looks at the finger", pl[0] < 213 < 253 < pr[0] and pu[1] < 213, (pl, pr, pu))
 ok &= check("stays inside the screen", all(e[2] < 231 for e in (left, right, up)), (left, right, up))
+
+# eye styles (ui/eyestyle.h): each one draws eyes inside the screen, the setting reaches the status, and none is the classic look
+base_img, _ = run("0:I0", 1.0, "eyes0")
+for i in range(8):
+    img, st = run(f"0:I{i}", 1.0, f"eyes{i}")
+    e = eyes(img)
+    ok &= check(f"eye style {i}: drawn inside the screen", st["eyes"] == str(i) and 0 < e[2] < 231, (st.get("eyes"), e))
+    if i:
+        ok &= check(f"eye style {i}: differs from the classic eyes", list(img.getdata()) != list(base_img.getdata()), i)
+
+# Время: the + button moves the chosen field (the hour) by one; the clock the apps see follows at once
+_, st0 = run("0.1:osettime", 0.6, "ts0")
+_, st1 = run("0.1:osettime 0.4:d303,328 0.45:u", 0.8, "ts1")
+dh = int(st1["utc"]) - int(st0["utc"])
+ok &= check("Время: + moves the hour forward by an hour", 3590 <= dh <= 3610, (st0.get("utc"), st1.get("utc")))
+_, st2 = run("0.1:osettime 0.4:d163,328 0.45:u", 0.8, "ts2")
+ok &= check("Время: - moves the hour back by an hour", -3610 <= int(st2["utc"]) - int(st0["utc"]) <= -3590, (st0.get("utc"), st2.get("utc")))
+# Калькулятор: a key press changes the picture (7 + 8 = on the keypad: x = 96 + 70 col + 32, y = 128 + 56 row + 25)
+c0, _ = run("0.1:ocalc", 0.6, "calc0")
+c1, _ = run("0.1:ocalc 0.3:d128,209 0.35:u", 0.8, "calc1")
+ok &= check("Калькулятор: a key changes the display", list(c0.getdata()) != list(c1.getdata()), "")
 
 # tilt the right side down: accelerometer x goes negative, eyes slide right
 still, _ = run("0:a0,1,0", 1.5, "still")
@@ -260,7 +284,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "qr"), st)
-app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
+app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote", "calc", "settime"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())

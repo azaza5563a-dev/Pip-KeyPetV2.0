@@ -66,6 +66,15 @@ lv_draw_buf_t *shell_icon(int icon)
     return sh.sprites[icon];
 }
 int64_t shell_local_time(void) { return sh.now + (int64_t)sh.tz * 60; }
+int64_t shell_utc_time(void) { return sh.now; }
+int shell_tz_min(void) { return sh.tz; }
+static void (*clock_cb)(int64_t utc, int tz_min);
+void shell_on_clock_set(void (*cb)(int64_t utc, int tz_min)) { clock_cb = cb; }
+void shell_clock_set(int64_t utc, int tz_min)
+{
+    sh.now = utc, sh.tz = tz_min; /* the apps see it at once; the host's own loop feeds shell_time next */
+    if (clock_cb) clock_cb(utc, tz_min);
+}
 
 static struct { int pct; bool charging; } bat = {-1, false};
 static void bat_show(void)

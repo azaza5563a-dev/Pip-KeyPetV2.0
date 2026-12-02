@@ -1,4 +1,5 @@
 #include "pip.h"
+#include "eyestyle.h"
 #include "face.h"
 #include "imu.h"
 #include "mic.h"
@@ -11,6 +12,9 @@
 #include <string.h>
 
 #define SCR 466
+/* eye style (eyestyle.h): kept outside `s`, the host sets it before the UI exists and restores it from NVS */
+static int eye_style;
+
 #define TAP_MS 300
 #define SPREAD 0.55f  /* angle of each eye from the front of the (virtual, round) head, rad */
 #define REST_SPACING 237.0f /* px between the eyes when looking straight */
@@ -760,9 +764,9 @@ static void update(float dt)
 
     }
 
-    s.face.color = lv_color_to_u16(lv_color_make((uint8_t)(fminf(fmaxf(s.tint[0].x, 0), 1) * 255),
-                                                 (uint8_t)(fminf(fmaxf(s.tint[1].x, 0), 1) * 255),
-                                                 (uint8_t)(fminf(fmaxf(s.tint[2].x, 0), 1) * 255)));
+    /* the white of the eye (the mood's tint) and the pupil's look come from the chosen eye style; style 0 is the original */
+    eyestyle_apply(eye_style, &s.face, (uint8_t)(fminf(fmaxf(s.tint[0].x, 0), 1) * 255),
+                   (uint8_t)(fminf(fmaxf(s.tint[1].x, 0), 1) * 255), (uint8_t)(fminf(fmaxf(s.tint[2].x, 0), 1) * 255));
     s.face.blush = fmaxf(s.blush.x, 0);
     /* the screen is dark: no rain, no bobbing "?" - they would keep LVGL drawing for nobody */
     effects(s.dark ? FX_NONE : m->fx, dt);
@@ -1024,6 +1028,11 @@ static void touch_cb(lv_event_t *e)
         else if (code == LV_EVENT_RELEASED && ms < TAP_MS && s.path < 25) poke();
     }
 }
+
+/* the host's setters for the eye style (see eye_style, at the top) */
+void pip_eye_style(int style) { eye_style = style >= 0 && style < EYES_COUNT ? style : EYES_CLASSIC; }
+int pip_eye_style_get(void) { return eye_style; }
+const char *pip_eye_style_id(int style) { return eyestyle_id(style); }
 
 void pip_create(lv_obj_t *parent)
 {

@@ -73,6 +73,19 @@ games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
+**Eye styles** (`ui/eyestyle.h`, header only): `eye_styles[]` picks the colour of the eye, the pupil's colour and how the mood's
+pupil is bent (size, square, heart, glints, spiral) after `pip.c` has filled the eyes; `face.c` is not touched. Style 0 is the original look.
+The choice lives in `pip.c` (`pip_eye_style`), is kept in NVS (`eyes`, main.c `eyes_keep`), goes over the debug link as `eyes N`
+and `@C` (`"eyes"`), and the panel has a select for it. pipsim: event `I<n>`, status `eyes=`. A new style = a row in the table,
+`EYES_*` in the enum, an `<option>` in docs/index.html.
+
+**Калькулятор and Время** (`ui/apps.c`, logic in header-only `ui/calc.h` and `ui/timeset.h`, checked by `sim/calc_test.c` / `sim/time_test.c`):
+the calculator is a keypad over `calc_key()`; the theme fonts lack × ÷ −, so the keys are ASCII. The Время app steps one field of the local
+time (`ts_step`) and hands the result to the host with `shell_clock_set(utc, tz)`; the host registers `shell_on_clock_set()` (main.c
+`clock_set`: settimeofday, zone, pet rebase, the pet saved 3 s after the last change; the zone is kept in NVS `tz`). The panel does the same
+with the debug command `time <unix utc s> <tz min>` and reads `utc`/`tz` from `@C`; it sets the time itself when the board's is before 2025.
+pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
+
 **Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
 list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,

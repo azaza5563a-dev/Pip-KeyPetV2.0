@@ -18,6 +18,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 #include "board.h"
 #include "pet.h"
@@ -67,6 +68,28 @@ static void theme_load(void)
     int8_t v;
     if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_i8(h, "theme", &v) == ESP_OK && v >= 0 && v < TH_COUNT && !themes[v].hidden) theme_select(v), theme_saved = v;
+    nvs_close(h);
+}
+
+/* the eye style picked on the panel, kept across restarts (like the theme) */
+static int eyes_saved = -1;
+static void eyes_load(void)
+{
+    nvs_handle_t h;
+    int8_t v;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_i8(h, "eyes", &v) == ESP_OK && v >= 0) pip_eye_style(v), eyes_saved = pip_eye_style_get();
+    nvs_close(h);
+}
+
+/* the time zone (minutes east of UTC), kept like the theme: set by the iPhone, the panel or the Время app */
+static int tz_saved = -100000;
+static void tz_load(void)
+{
+    nvs_handle_t h;
+    int16_t v;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_i16(h, "tz", &v) == ESP_OK && v >= -12 * 60 && v <= 14 * 60) tz_min = v, tz_saved = v;
     nvs_close(h);
 }
 
@@ -147,6 +170,25 @@ static void theme_keep(void)
     nvs_close(h);
 }
 
+static void eyes_keep(void)
+{
+    int v = pip_eye_style_get();
+    if (v == eyes_saved) return;
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i8(h, "eyes", (int8_t)v) == ESP_OK) nvs_commit(h), eyes_saved = v;
+    nvs_close(h);
+}
+
+static void tz_keep(void)
+{
+    if (tz_min == tz_saved) return;
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i16(h, "tz", (int16_t)tz_min) == ESP_OK) nvs_commit(h), tz_saved = tz_min;
+    nvs_close(h);
+}
+
 static void pet_save(void)
 {
     nvs_handle_t h;
@@ -155,6 +197,19 @@ static void pet_save(void)
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
     if (nvs_set_blob(h, "pet", p, n) == ESP_OK) nvs_commit(h);
     nvs_close(h);
+}
+
+/* The clock was set by hand (the Время app, the panel's `time`): the system clock takes it, and the pet is not aged for the jump. The board has no battery clock: after a power-off he continues from
+   his last save (pet_clock), which is why the pet is saved soon after (clock_dirty, in the main loop). */
+static int64_t clock_dirty;
+static void clock_set(int64_t utc, int tz)
+{
+    struct timeval tv = {.tv_sec = (time_t)utc};
+    settimeofday(&tv, NULL);
+    tz_min = tz < -12 * 60 ? -12 * 60 : tz > 14 * 60 ? 14 * 60 : tz;
+    pip_pet_rebase(utc); /* correcting the clock is not time that went by for him: nobody gets hungry from a + on the hour */
+    clock_dirty = esp_timer_get_time(); /* saved a few seconds after the last change: a - and + pressed ten times is one write */
+    ESP_LOGI(TAG, "clock set by hand: %lld, UTC%+d min", (long long)utc, tz_min);
 }
 
 /* QMI8658 accelerometer. ponytail: register setup from the datasheet, untested until the board arrives */
@@ -403,6 +458,9 @@ static void sensors_task(void *arg)
         if (pwr) shell_button(PIP_BTN_PWR);
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         theme_keep();
+        eyes_keep();
+        tz_keep();
+        if (clock_dirty && esp_timer_get_time() - clock_dirty > 3000000) clock_dirty = 0, pet_save();
         pip_info_t in;
         pip_get_info(&in);
         panel_want = pip_display_level();
@@ -820,12 +878,15 @@ void app_main(void)
     ui_lock();
     lv_rand_set_seed(esp_random());
     theme_load(); /* before the UI is built in it */
+    eyes_load();
+    tz_load();
     privacy_load();
     settings_load();
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);
     shell_create();
+    shell_on_clock_set(clock_set);
     pip_wake_up(); /* out of black, sleepy, a shake */
     if (DEV_MODE) pip_dev(true);
     pet_load();

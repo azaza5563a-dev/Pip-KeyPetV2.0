@@ -16,6 +16,7 @@
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  Y              next menu style (honeycomb, carousel, list)
                  H<n>           theme: 0 Тишина, 1 Приборка, 2 Apple, 3 Диагностика
+                 I<n>           eye style (ui/eyestyle.h): 0 classic, 1 anime, 2 cat, 3 goat, 4 hearts, 5 hypno, 6 robot, 7 beads
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
                  L<0|1|2> N C<0|1> M<0|1>  the fake iPhone: link off/pairing/on, a notification, a call, music
@@ -70,6 +71,13 @@ static void fake_mic(float dt)
 }
 static double clock_jump; /* s */
 #define START 1791633600LL /* 2026-10-10 12:00 UTC: runs are reproducible */
+static double cur_ts;     /* seconds into the run */
+static int sim_tz;        /* minutes east of UTC; the Время app changes it */
+static void sim_clock_set(int64_t utc, int tz) /* the Время app set the clock: the run goes on from there */
+{
+    clock_jump = (double)utc - START - cur_ts;
+    sim_tz = tz;
+}
 
 static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) { (void)a; (void)px; lv_display_flush_ready(d); }
 
@@ -122,6 +130,7 @@ static void run_event(const char *ev)
     else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
     else if (ev[0] == 'Y') shell_set_menu_style((shell_menu_style() + 1) % 3);
     else if (ev[0] == 'H') shell_set_theme(atoi(ev + 1));
+    else if (ev[0] == 'I') pip_eye_style(atoi(ev + 1));
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
     else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
@@ -180,6 +189,7 @@ int main(int argc, char **argv)
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, read_cb);
     shell_create();
+    shell_on_clock_set(sim_clock_set);
     fake_phone_init();
     shell_battery(82, false); /* a pretend battery */
 
@@ -213,7 +223,8 @@ int main(int argc, char **argv)
         shell_gyro(gyro[0], gyro[1], gyro[2], dt > 0 ? dt : 1.0f / fps);
         if (boot_hold > 0 && (boot_hold -= dt) <= 0) shell_button_up(PIP_BTN_BOOT);
         fake_mic(dt);
-        shell_time(START + (int64_t)(ts + clock_jump), 0);
+        cur_ts = ts;
+        shell_time(START + (int64_t)(ts + clock_jump), sim_tz);
         clock_t c0 = clock();
         lv_timer_handler();
         int want = (int)((int64_t)t * 16000 / 1000) - audio_n; /* the voice, in step with the frames */
@@ -241,9 +252,9 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d eyes=%d utc=%lld tz=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
-           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           fake_host_report());
+           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(), pip_eye_style_get(),
+           (long long)shell_utc_time(), shell_tz_min(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

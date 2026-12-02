@@ -1,5 +1,6 @@
 /* Renderer checks that pictures can't catch reliably: nothing is ever shaved off an eye. Run by sim/check.py. */
 #include "face.h"
+#include "eyestyle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -49,6 +50,26 @@ int main(void)
         face_draw(&p, a, S, S);
         face_draw(&q, b, S, S);
         for (int i = 0; i < S * S; i++) CHECK(b[i] == (uint16_t)(a[i] << 8 | a[i] >> 8), "byte-swapped drawing differs");
+    }
+    /* eye styles: the classic one is the original look (colour packed the way lv_color_to_u16 does, eyes untouched);
+       every other one keeps its pupils sane and draws something different */
+    {
+        face_t p = eye(0.1f, 0.1f, 0.5f), q = p;
+        eyestyle_apply(EYES_CLASSIC, &q, 255, 200, 120);
+        CHECK(q.color == (uint16_t)((255 & 0xF8) << 8 | (200 & 0xFC) << 3 | 120 >> 3), "classic eyes: colour changed");
+        CHECK(q.pupil_color == 0x18C3 && !memcmp(&q.eye, &p.eye, sizeof p.eye), "classic eyes: not the original");
+        memset(a, 0, sizeof a);
+        face_draw(&p, a, S, S);
+        for (int st = 1; st < EYES_COUNT; st++) {
+            face_t s2 = eye(0.1f, 0.1f, 0.5f);
+            s2.heart_color = 0xFA2F;
+            eyestyle_apply(st, &s2, 255, 255, 255);
+            for (int i = 0; i < 2; i++)
+                CHECK(s2.eye[i].pw >= 0.06f && s2.eye[i].pw <= 1.25f && s2.eye[i].ph >= 0.06f && s2.eye[i].ph <= 1.25f, "eye style: pupil size out of range");
+            memset(b, 0, sizeof b);
+            face_draw(&s2, b, S, S);
+            CHECK(memcmp(a, b, sizeof a), "eye style looks like the classic eyes");
+        }
     }
     puts("face_test ok");
     return 0;

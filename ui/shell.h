@@ -40,6 +40,10 @@ extern const int app_total;
 void apps_init(void);                  /* background work that outlives an open app (the timer) */
 void shell_home(void);                 /* back to Pip */
 void shell_updating(void);             /* "Обновление" over everything, held lit: the panel is about to flash */
+int64_t shell_utc_time(void);          /* the clock as the host last gave it: seconds since 1970 (UTC), unset = a small number */
+int shell_tz_min(void);                /* the zone, minutes east of UTC */
+void shell_clock_set(int64_t utc, int tz_min); /* the Время app sets the clock by hand: the host stores it (shell_on_clock_set) */
+void shell_on_clock_set(void (*cb)(int64_t utc, int tz_min));
 int64_t shell_local_time(void);        /* seconds, already shifted to the local zone: feed it to gmtime_r */
 void shell_battery(int percent, bool charging); /* from the power chip; -1 = unknown */
 int shell_battery_level(bool *charging);        /* -1 = unknown */
