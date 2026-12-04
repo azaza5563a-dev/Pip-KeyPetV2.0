@@ -1,5 +1,5 @@
 /* Calculator logic for the Калькулятор app: plain C, no LVGL, header only (sim/calc_test.c checks it).
-   A pocket calculator: digits, the point, + - x /, =, %, +/-, C (clear, a second press clears everything), <- (delete).
+   A pocket calculator: digits, the point, + - x / ^, =, %, +/-, the square root, C (clear, a second press clears everything), <- (delete).
    Operations run left to right as they are typed (2 + 3 x 4 = 20), like on a desk calculator. */
 #pragma once
 #include <math.h>
@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALC_NONE, CALC_ADD, CALC_SUB, CALC_MUL, CALC_DIV };
-enum { CK_0, CK_1, CK_2, CK_3, CK_4, CK_5, CK_6, CK_7, CK_8, CK_9, CK_DOT, CK_ADD, CK_SUB, CK_MUL, CK_DIV, CK_EQ, CK_PCT, CK_NEG, CK_CLR, CK_DEL };
+enum { CALC_NONE, CALC_ADD, CALC_SUB, CALC_MUL, CALC_DIV, CALC_POW };
+enum { CK_0, CK_1, CK_2, CK_3, CK_4, CK_5, CK_6, CK_7, CK_8, CK_9, CK_DOT, CK_ADD, CK_SUB, CK_MUL, CK_DIV, CK_EQ, CK_PCT, CK_NEG, CK_CLR, CK_DEL, CK_POW, CK_SQRT };
 
 typedef struct {
     char in[20];   /* what is being typed, "" = nothing yet */
@@ -30,6 +30,7 @@ static inline double calc_apply(double a, int op, double b, bool *err)
     case CALC_SUB: return a - b;
     case CALC_MUL: return a * b;
     case CALC_DIV: if (b == 0) { *err = true; return 0; } return a / b;
+    case CALC_POW: { double r = pow(a, b); if (!isfinite(r)) { *err = true; return 0; } return r; } /* 0^-1, (-8)^0.5, 10^999 */
     }
     return b;
 }
@@ -86,8 +87,8 @@ static inline void calc_key(calc_t *c, int k)
             strcat(c->in, ".");
         }
         break;
-    case CK_ADD: case CK_SUB: case CK_MUL: case CK_DIV: {
-        int op = k == CK_ADD ? CALC_ADD : k == CK_SUB ? CALC_SUB : k == CK_MUL ? CALC_MUL : CALC_DIV;
+    case CK_ADD: case CK_SUB: case CK_MUL: case CK_DIV: case CK_POW: {
+        int op = k == CK_ADD ? CALC_ADD : k == CK_SUB ? CALC_SUB : k == CK_MUL ? CALC_MUL : k == CK_DIV ? CALC_DIV : CALC_POW;
         if (c->in[0] || !c->op) calc_commit(c); /* a second operator in a row just replaces the first */
         c->op = op, c->fresh = true;
         break;
@@ -102,6 +103,13 @@ static inline void calc_key(calc_t *c, int k)
         else if (c->op == CALC_ADD || c->op == CALC_SUB) snprintf(c->in, sizeof c->in, "%g", c->acc * atof(c->in) / 100);
         else snprintf(c->in, sizeof c->in, "%g", atof(c->in) / 100);
         break;
+    case CK_SQRT: { /* of what is on the display; the result is the entry, so 9 + 16 sqrt = 13 and a digit after it starts a new number */
+        double v = calc_value(c);
+        if (v < 0) { c->err = true; break; }
+        calc_format(sqrt(v), c->in, sizeof c->in);
+        c->fresh = true;
+        break;
+    }
     case CK_NEG:
         if (c->in[0]) {
             if (c->in[0] == '-') memmove(c->in, c->in + 1, len);

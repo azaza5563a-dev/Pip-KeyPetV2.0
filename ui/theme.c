@@ -30,7 +30,21 @@ const theme_t themes[TH_COUNT] = {
     [TH_DIAG] = {.name = "Диагностика", .bg = 0x3A1F1B, .text = 0xE6D8C3, .dim = 0xB9A592, .faint = 0x5A3530, .panel = 0x4A2A26,
                  .accent = 0xE6D8C3, .good = 0xE6D8C3, .grid = 0x5A3530, .mute = 0x8A6A60, .off = 0x4F2B26, .small = &font_diag_20, .body = &font_diag_28,
                  .digits = &font_diag_96, .big = &font_diag_56, .title = &font_diag_40, .tiny = &font_diag_16, .tiny_bold = &font_diag_16b, .button = &font_diag_20b, .caps = true, .radius = 0, .icons = ICONS_BLOCKS, .clock = CLOCK_BLOCKS,
-                 .meter = METER_BLOCKS, .menu = MENU_LIST},
+                 .meter = METER_BLOCKS, .menu = MENU_LIST, .terminal = true},
+    /* colour variants of Приборка: the same fonts, outline icons, dial and list menu, other inks on black */
+    [TH_AMBER] = {.name = "Янтарь", .bg = 0x000000, .text = 0xFFE2B0, .dim = 0xA68A5A, .faint = 0x2E2412, .panel = 0x1C150A,
+                  .accent = 0xFFB000, .good = 0xFFE2B0, .small = &font_instr_20, .tiny = &font_instr_20, .tiny_bold = &font_instr_20, .body = &font_instr_28,
+                  .digits = &font_instr_96, .big = &font_instr_56, .title = &font_instr_40, .caps = true, .radius = 6, .icons = ICONS_OUTLINE, .clock = CLOCK_DIAL,
+                  .meter = METER_SEGMENTS, .menu = MENU_LIST},
+    [TH_MINT] = {.name = "Мята", .bg = 0x000000, .text = 0xDFFFF3, .dim = 0x7FAE9C, .faint = 0x142C25, .panel = 0x0D1B17,
+                 .accent = 0x2EE6A6, .good = 0xDFFFF3, .small = &font_instr_20, .tiny = &font_instr_20, .tiny_bold = &font_instr_20, .body = &font_instr_28,
+                 .digits = &font_instr_96, .big = &font_instr_56, .title = &font_instr_40, .caps = true, .radius = 6, .icons = ICONS_OUTLINE, .clock = CLOCK_DIAL,
+                 .meter = METER_SEGMENTS, .menu = MENU_LIST},
+    /* the terminal look in phosphor green instead of Диагностика's brown and cream */
+    [TH_PHOSPHOR] = {.name = "Фосфор", .bg = 0x06140B, .text = 0x9BFFB6, .dim = 0x58B27A, .faint = 0x123A22, .panel = 0x0C2414,
+                     .accent = 0x9BFFB6, .good = 0x9BFFB6, .grid = 0x123A22, .mute = 0x3E8A5C, .off = 0x0E2E1A, .small = &font_diag_20, .body = &font_diag_28,
+                     .digits = &font_diag_96, .big = &font_diag_56, .title = &font_diag_40, .tiny = &font_diag_16, .tiny_bold = &font_diag_16b, .button = &font_diag_20b,
+                     .caps = true, .radius = 0, .icons = ICONS_BLOCKS, .clock = CLOCK_BLOCKS, .meter = METER_BLOCKS, .menu = MENU_LIST, .terminal = true},
 };
 
 const theme_t *th = &themes[TH_INSTRUMENT];

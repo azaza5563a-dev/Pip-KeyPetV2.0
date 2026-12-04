@@ -1525,9 +1525,11 @@ static void style_open_term(lv_obj_t *scr)
     th_header(scr, "пип-01 // стиль", 40);
     st.focus = theme_index();
     style_list();
+    /* up to four rows of 44 px; five or more are tighter (34 px rows on a 40 px pitch); the block sits around the same middle */
+    const int pitch = st.n > 4 ? 40 : 50, rh = pitch - 6, top = 219 - (st.n * pitch - 6) / 2;
     for (int k = 0; k < st.n; k++) {
-        int i = st.ids[k], y = 122 + (TH_COUNT - st.n) * 25 + k * 50; /* fewer rows sit in the middle */
-        lv_obj_t *r = st.rows[k] = th_box(scr, 92, y, 282, 44, 0, th->text);
+        int i = st.ids[k], y = top + k * pitch;
+        lv_obj_t *r = st.rows[k] = th_box(scr, 92, y, 282, rh, 0, th->text);
         lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(r, style_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
@@ -1537,9 +1539,9 @@ static void style_open_term(lv_obj_t *scr)
         st.labels[k] = th_text(r, th->small, th->dim, "");
         st.cursors[k] = th_cursor(r, 12, 16, th->bg);
         /* the theme's own background and accent, framed */
-        st.swatch[k * 3] = (th_cell_t){384, (int16_t)(y + 9), 24, 26, th->mute};
-        st.swatch[k * 3 + 1] = (th_cell_t){386, (int16_t)(y + 11), 9, 22, themes[i].bg};
-        st.swatch[k * 3 + 2] = (th_cell_t){397, (int16_t)(y + 11), 9, 22, themes[i].accent};
+        st.swatch[k * 3] = (th_cell_t){384, (int16_t)(y + 9), 24, (uint8_t)(rh - 18), th->mute};
+        st.swatch[k * 3 + 1] = (th_cell_t){386, (int16_t)(y + 11), 9, (uint8_t)(rh - 22), themes[i].bg};
+        st.swatch[k * 3 + 2] = (th_cell_t){397, (int16_t)(y + 11), 9, (uint8_t)(rh - 22), themes[i].accent};
     }
     th_cells(scr, st.swatch, st.n * 3);
     th_text_at(scr, th->tiny, th->mute, "лицо пипа не меняется", -1, 331);
@@ -2278,7 +2280,7 @@ static struct { lv_obj_t *disp, *expr; calc_t c; } cc;
 
 static void calc_show(void)
 {
-    static const char *const ops[] = {"", "+", "-", "x", "/"};
+    static const char *const ops[] = {"", "+", "-", "x", "/", "^"};
     char t[32], e[40] = "";
     calc_text(&cc.c, t, sizeof t);
     lv_label_set_text(cc.disp, th_label(t));
@@ -2298,25 +2300,27 @@ static void calc_press(lv_event_t *e)
 
 static void calc_open(lv_obj_t *scr)
 {
-    /* the theme fonts have no multiplication or division signs: plain ASCII on the keys */
-    static const struct { const char *t; int k; int kind; } keys[20] = {
-        {"C", CK_CLR, 1}, {"+/-", CK_NEG, 1}, {"%", CK_PCT, 1}, {"/", CK_DIV, 2},
-        {"7", CK_7, 0},   {"8", CK_8, 0},     {"9", CK_9, 0},   {"x", CK_MUL, 2},
-        {"4", CK_4, 0},   {"5", CK_5, 0},     {"6", CK_6, 0},   {"-", CK_SUB, 2},
-        {"1", CK_1, 0},   {"2", CK_2, 0},     {"3", CK_3, 0},   {"+", CK_ADD, 2},
-        {"0", CK_0, 0},   {".", CK_DOT, 0},   {"<", CK_DEL, 1}, {"=", CK_EQ, 3},
+    /* the theme fonts have no multiplication, division or root signs: plain ASCII on the keys.
+       col, row, columns and rows spanned; kind: 0 digit, 1 function, 2 operator, 3 equals */
+    static const struct { const char *t; int k, kind, col, row, cw, rs; } keys[22] = {
+        {"C", CK_CLR, 1, 0, 0, 1, 1},   {"<", CK_DEL, 1, 1, 0, 1, 1},  {"%", CK_PCT, 1, 2, 0, 1, 1}, {"/", CK_DIV, 2, 3, 0, 1, 1},
+        {"sqrt", CK_SQRT, 1, 0, 1, 1, 1}, {"x^y", CK_POW, 2, 1, 1, 1, 1}, {"+/-", CK_NEG, 1, 2, 1, 1, 1}, {"x", CK_MUL, 2, 3, 1, 1, 1},
+        {"7", CK_7, 0, 0, 2, 1, 1},     {"8", CK_8, 0, 1, 2, 1, 1},    {"9", CK_9, 0, 2, 2, 1, 1},   {"-", CK_SUB, 2, 3, 2, 1, 1},
+        {"4", CK_4, 0, 0, 3, 1, 1},     {"5", CK_5, 0, 1, 3, 1, 1},    {"6", CK_6, 0, 2, 3, 1, 1},   {"+", CK_ADD, 2, 3, 3, 1, 1},
+        {"1", CK_1, 0, 0, 4, 1, 1},     {"2", CK_2, 0, 1, 4, 1, 1},    {"3", CK_3, 0, 2, 4, 1, 1},   {"=", CK_EQ, 3, 3, 4, 1, 2},
+        {"0", CK_0, 0, 0, 5, 2, 1},     {".", CK_DOT, 0, 2, 5, 1, 1},
     };
-    const int kw = 64, kh = 50, gap = 6, x0 = (SCR - (4 * kw + 3 * gap)) / 2, y0 = 128;
+    const int kw = 64, kh = 44, gap = 5, x0 = (SCR - (4 * kw + 3 * gap)) / 2, y0 = 112;
     calc_reset(&cc.c);
-    cc.expr = th_text_at(scr, th->small, th->dim, "", -1, 40);
+    cc.expr = th_text_at(scr, th->small, th->dim, "", -1, 34);
     cc.disp = th_text(scr, th->body, th->text, "0");
     lv_obj_set_width(cc.disp, 252);
     lv_obj_set_style_text_align(cc.disp, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(cc.disp, LV_ALIGN_TOP_MID, 0, 74);
-    for (int i = 0; i < 20; i++) {
+    lv_obj_align(cc.disp, LV_ALIGN_TOP_MID, 0, 64);
+    for (int i = 0; i < 22; i++) {
         lv_obj_t *b = lv_button_create(scr);
-        lv_obj_set_size(b, kw, kh);
-        lv_obj_set_pos(b, x0 + (i % 4) * (kw + gap), y0 + (i / 4) * (kh + gap));
+        lv_obj_set_size(b, keys[i].cw * kw + (keys[i].cw - 1) * gap, keys[i].rs * kh + (keys[i].rs - 1) * gap);
+        lv_obj_set_pos(b, x0 + keys[i].col * (kw + gap), y0 + keys[i].row * (kh + gap));
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_style_radius(b, th->radius, 0);
@@ -2328,7 +2332,7 @@ static void calc_open(lv_obj_t *scr)
             lv_obj_set_style_border_color(b, lv_color_hex(th->faint), 0);
         }
         lv_obj_add_event_cb(b, calc_press, LV_EVENT_CLICKED, (void *)(intptr_t)keys[i].k);
-        lv_obj_t *l = th_text(b, th->body, keys[i].kind >= 2 ? th->bg : th->text, keys[i].t);
+        lv_obj_t *l = th_text(b, keys[i].k == CK_SQRT ? th->small : th->body, keys[i].kind >= 2 ? th->bg : th->text, keys[i].t);
         lv_obj_center(l);
     }
     calc_show();

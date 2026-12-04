@@ -67,9 +67,9 @@ dh = int(st1["utc"]) - int(st0["utc"])
 ok &= check("Время: + moves the hour forward by an hour", 3590 <= dh <= 3610, (st0.get("utc"), st1.get("utc")))
 _, st2 = run("0.1:osettime 0.4:d163,328 0.45:u", 0.8, "ts2")
 ok &= check("Время: - moves the hour back by an hour", -3610 <= int(st2["utc"]) - int(st0["utc"]) <= -3590, (st0.get("utc"), st2.get("utc")))
-# Калькулятор: a key press changes the picture (7 + 8 = on the keypad: x = 96 + 70 col + 32, y = 128 + 56 row + 25)
+# Калькулятор: a key press changes the picture (the "7" key: x = 97 + 69 col + 32, y = 112 + 49 row + 22, so col 0, row 2)
 c0, _ = run("0.1:ocalc", 0.6, "calc0")
-c1, _ = run("0.1:ocalc 0.3:d128,209 0.35:u", 0.8, "calc1")
+c1, _ = run("0.1:ocalc 0.3:d129,232 0.35:u", 0.8, "calc1")
 ok &= check("Калькулятор: a key changes the display", list(c0.getdata()) != list(c1.getdata()), "")
 
 # tilt the right side down: accelerometer x goes negative, eyes slide right
@@ -270,11 +270,11 @@ _, st = run("0.3:S 1.0:S 1.8:S 2.5:S 3.3:S 4.0:S", 4.5)
 ok &= check("shaken three times in a row -> dull for a while", st["mood"] == "dull" and st["reaction"] == "shaken", st)
 
 # themes: picked in the Style app, the list menu, and every app opening in every theme
-_, st = run("0.05:H3 0.2:ostyle 0.5:d233,194 0.55:u 0.9:P", 1.4)
+_, st = run("0.05:H3 0.2:ostyle 0.5:d233,139 0.55:u 0.9:P", 1.4)
 ok &= check("Style app (Диагностика): tap Приборка, top button applies -> theme 1", st["theme"] == "1" and st["screen"] == "menu", st)
 _, st = run("0.05:H1 0.2:ostyle 0.6:d233,200 0.65:u", 1.4)
 ok &= check("Style app (Приборка): tap Диагностика -> theme 3; Тишина and Apple are not offered", st["theme"] == "3" and st["screen"] == "menu", st)
-_, st = run("0.2:ostyle 0.6:d233,200 0.65:u 1.2:ostyle 1.5:d233,194 1.55:u 1.9:P 2.5:P", 3.0)
+_, st = run("0.2:ostyle 0.6:d233,200 0.65:u 1.2:ostyle 1.5:d233,139 1.55:u 1.9:P 2.5:P", 3.0)
 ok &= check("style back and forth from inside the Style app, then the menu opens the app in focus again", st["theme"] == "1" and st["screen"] == "style", st)
 _, st = run("0.3:P", 0.8)
 ok &= check("Приборка is the default style", st["theme"] == "1", st)
@@ -315,12 +315,12 @@ _, st = run("0.05:H1 0.3:obadge", 36)
 ok &= check("the badge holds him awake", (st["display"], st["screen"]) == ("1", "badge"), st)
 img, st = run("0.3:Z", 40); img = img.convert("RGB")
 ok &= check("updating: the notice stays lit until the reset", st["display"] == "1" and img.getpixel((233, 140)) == (0, 0, 0) and max(img.crop((120, 170, 346, 210)).getdata()) > (200, 200, 200), st)
-for t in range(4):
+for t in range(7):
     bad = []
     for a in app_ids:
         img, st = run(f"0.1:H{t} 0.3:o{a}", 0.9, "th")
         lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
-        want = "menu" if a == "games" and t in (1, 3) else a  # in the list menu, "games" turns the list into the games
+        want = "menu" if a == "games" and t in (1, 3, 4, 5, 6) else a  # in the list menu, "games" turns the list into the games
         if st["screen"] != want or lit < 20: bad.append((a, st["screen"], lit))
     ok &= check(f"theme {t}: all {len(app_ids)} apps open and draw something", not bad, bad)
 
@@ -418,11 +418,11 @@ _, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d233,233 0.65:u 1.0:d23
 ok &= check("music with both: a second tap -> back to the computer", st["media"] == "play_pause" and st["phone"] == "-", st)
 _, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:X0 0.9:P", 1.3)
 ok &= check("music: the computer leaves -> the iPhone's music again", st["phone"] == "play_pause" and st["screen"] == "music", st)
-for t in range(4):
+for t in range(7):
     img, st = run(f"0.1:H{t} 0.1:X2 0.3:omusic", 0.8, "th")
     lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
     ok &= check(f"theme {t}: music on a computer draws", st["screen"] == "music" and lit > 20, (st["screen"], lit))
-for t in range(4):
+for t in range(7):
     img, st = run(f"0.1:H{t} 0.1:X2 0.3:oremote", 0.8, "th")
     lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
     ok &= check(f"theme {t}: the remote draws its pad with a computer on", st["screen"] == "remote" and lit > 20, (st["screen"], lit))

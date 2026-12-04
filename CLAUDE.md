@@ -80,11 +80,16 @@ and `@C` (`"eyes"`), and the panel has a select for it. pipsim: event `I<n>`, st
 `EYES_*` in the enum, an `<option>` in docs/index.html.
 
 **Калькулятор and Время** (`ui/apps.c`, logic in header-only `ui/calc.h` and `ui/timeset.h`, checked by `sim/calc_test.c` / `sim/time_test.c`):
-the calculator is a keypad over `calc_key()`; the theme fonts lack × ÷ −, so the keys are ASCII. The Время app steps one field of the local
+the calculator (+ - x / ^, sqrt, %, +/-) is a 4x6 keypad over `calc_key()`; the theme fonts lack × ÷ −, so the keys are ASCII. The Время app steps one field of the local
 time (`ts_step`) and hands the result to the host with `shell_clock_set(utc, tz)`; the host registers `shell_on_clock_set()` (main.c
 `clock_set`: settimeofday, zone, pet rebase, the pet saved 3 s after the last change; the zone is kept in NVS `tz`). The panel does the same
 with the debug command `time <unix utc s> <tz min>` and reads `utc`/`tz` from `@C`; it sets the time itself when the board's is before 2025.
 pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
+
+**Themes**: `themes[]` in `ui/theme.c`, new ones go at the END of the enum (the index is stored in NVS and sent by the panel). Янтарь and Мята are colour
+variants of Приборка (same fonts, `ICONS_OUTLINE`, `MENU_LIST`); Фосфор is a colour variant of Диагностика. `TH_TERMINAL` is `th->terminal`, a field,
+not a pointer compare, so a new terminal-look theme only sets `.terminal = true`. The Style app offers every non-hidden theme: five fit (the terminal
+list switches to 34 px rows from five on), a sixth needs scrolling or paging. The panel's «Оформление» list is in docs/index.html.
 
 **Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the

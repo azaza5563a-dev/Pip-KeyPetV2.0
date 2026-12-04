@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { TH_SILENCE, TH_INSTRUMENT, TH_APPLE, TH_DIAG, TH_COUNT };
+/* New ones go at the end: the number is what the keychain stores and the panel sends. */
+enum { TH_SILENCE, TH_INSTRUMENT, TH_APPLE, TH_DIAG, TH_AMBER, TH_MINT, TH_PHOSPHOR, TH_COUNT };
 enum { ICONS_OUTLINE, ICONS_GLASS, ICONS_BLOCKS };      /* how app icons are drawn */
 enum { CLOCK_DOTS, CLOCK_DIAL, CLOCK_BIG, CLOCK_BLOCKS }; /* the clock app's face */
 enum { METER_DOTS, METER_SEGMENTS, METER_BAR, METER_BLOCKS };
@@ -19,6 +20,7 @@ typedef struct {
     int radius;  /* buttons and cards; LV_RADIUS_CIRCLE for pills */
     int icons, clock, meter, menu; /* menu: MENU_* from shell.h */
     bool hidden;                   /* not offered in the Style app for now */
+    bool terminal;                 /* the cell-built terminal look (Диагностика and its colour variants): TH_TERMINAL */
 } theme_t;
 
 extern const theme_t themes[TH_COUNT];
@@ -35,7 +37,7 @@ lv_obj_t *th_button(lv_obj_t *parent, const char *text, bool primary, lv_event_c
 void th_screen(lv_obj_t *scr);                        /* background colour and the dot grid */
 
 /* ---------- "Диагностика": the terminal look, built from cells on an 11 px pitch (see the design canvas) ---------- */
-#define TH_TERMINAL (th == &themes[TH_DIAG])
+#define TH_TERMINAL (th->terminal)
 #define TH_UP "\xE2\x96\xB2" /* triangles for the hardware button hints, in the terminal fonts only */
 #define TH_DOWN "\xE2\x96\xBC"
 #define TH_LEFT "\xE2\x97\x80"

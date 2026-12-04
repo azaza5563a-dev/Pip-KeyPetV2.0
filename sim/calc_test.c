@@ -5,11 +5,11 @@
 #define CHECK(c, msg) do { if (!(c)) { fprintf(stderr, "FAIL: %s\n", msg); exit(1); } } while (0)
 
 static calc_t c;
-static void type(const char *s) /* 0-9 . + - * / = % n(egate) C(lear) <(delete) */
+static void type(const char *s) /* 0-9 . + - * / ^ = % n(egate) r(oot) C(lear) <(delete) */
 {
     for (; *s; s++) {
         int k = *s >= '0' && *s <= '9' ? *s - '0' : *s == '.' ? CK_DOT : *s == '+' ? CK_ADD : *s == '-' ? CK_SUB : *s == '*' ? CK_MUL :
-                *s == '/' ? CK_DIV : *s == '=' ? CK_EQ : *s == '%' ? CK_PCT : *s == 'n' ? CK_NEG : *s == 'C' ? CK_CLR : CK_DEL;
+                *s == '/' ? CK_DIV : *s == '^' ? CK_POW : *s == 'r' ? CK_SQRT : *s == '=' ? CK_EQ : *s == '%' ? CK_PCT : *s == 'n' ? CK_NEG : *s == 'C' ? CK_CLR : CK_DEL;
         calc_key(&c, k);
     }
 }
@@ -48,6 +48,24 @@ int main(void)
     CHECK(shows("000", "0"), "no leading zeros");
     CHECK(shows("999999999999*10=", "1e+13"), "huge numbers use an exponent");
     CHECK(shows("2-5=", "-3"), "subtraction below zero");
+    CHECK(shows("9r", "3"), "root of a typed number");
+    CHECK(shows("2r", "1.41421356237"), "root of 2 to 12 digits");
+    CHECK(shows("16r=", "4"), "root, then equals");
+    CHECK(shows("9+16r=", "13"), "root of the second operand only");
+    CHECK(shows("9=r", "3"), "root of a result");
+    CHECK(shows("9r*2=", "6"), "operator after a root");
+    CHECK(shows("9r4", "4"), "a digit after a root starts a new number");
+    CHECK(shows("0r", "0"), "root of zero");
+    CHECK(shows("4nr", "ошибка"), "root of a negative number is an error");
+    CHECK(shows("2^10=", "1024"), "power");
+    CHECK(shows("2^0.5=", "1.41421356237"), "fractional power");
+    CHECK(shows("2^3^2=", "64"), "powers run left to right like the other operations");
+    CHECK(shows("5^0=", "1"), "anything to the zero");
+    CHECK(shows("2^2n=", "0.25"), "negative exponent");
+    CHECK(shows("0^1n=", "ошибка"), "zero to a negative power");
+    CHECK(shows("8n^0.5=", "ошибка"), "a negative base with a fractional power");
+    CHECK(shows("10^999=", "ошибка"), "a power too big");
+    CHECK(shows("3+2^2=", "25"), "left to right: (3+2)^2");
     calc_reset(&c);
     type("12C");
     char t[32];
