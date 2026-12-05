@@ -222,7 +222,7 @@ static void field(char *dst, size_t n, char **s) /* the next "|"-separated field
     *s = e ? e + 1 : *s + strlen(*s);
 }
 
-/* the gallery, over the cable only (a Bluetooth line is too short for a piece):
+/* the gallery, over the cable (360-byte pieces) or Bluetooth (96-byte pieces: a Bluetooth line is at most 159 characters):
    pic b <slot>  erase the slot · pic w <slot> <hex offset> <base64 piece>  · pic e <slot> <hex crc32>  check and publish · pic d <slot>  delete.
    Answers: @P b <slot> ok · @P w <slot> <bytes so far> · @P e <slot> ok · @P d <slot> ok · @P err <op> <slot> <code>. No command reads a photo back. */
 static void pic(char **arg, int n)
@@ -336,7 +336,7 @@ static void debug_task(void *arg)
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     cfg.rx_buffer_size = 2048; /* a photo goes in as 360-byte pieces, a few on the way at a time */
-    ble_lines = xQueueCreateWithCaps(8, 160, MALLOC_CAP_SPIRAM); /* internal RAM is the scarce one */
+    ble_lines = xQueueCreateWithCaps(16, 160, MALLOC_CAP_SPIRAM); /* 16: a photo over Bluetooth keeps up to ten lines in flight */ /* internal RAM is the scarce one */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
     static char line[640];

@@ -88,7 +88,7 @@ pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
 
 **Галерея** (`ui/gallery.h`, `ui/galcodec.h`, `firmware/main/gallery.c`, the app in `ui/apps.c`, the panel's «Галерея» tab): photos live in the `storage`
 partition from 1 MB on (the mood history has the first 24 KB, the battery log 64..80 KB), 52 slots of 448 KB: a 4 KB header sector written LAST (and only after the
-upload's CRC-32 matched), then 466 x 466 RGB565. They go in over the cable only: debug link `pic b <slot>` (erase), `pic w <slot> <hex offset> <base64 360 bytes>`,
+upload's CRC-32 matched), then 466 x 466 RGB565. They go in over the cable (360-byte pieces, 4 in flight) or the Bluetooth debug link (96-byte pieces, 10 in flight: a BLE line is at most 159 characters, the queue holds 16, ble.c asks for a 7.5..15 ms interval when the panel connects): debug link `pic b <slot>` (erase), `pic w <slot> <hex offset> <base64 360 bytes>`,
 `pic e <slot> <hex crc32>`, `pic d <slot>`, `pics` -> `@G {max,used,busy}`, answers `@P ...`. Deliberately NO command reads a photo back (the owner wanted
 upload and delete only). A delete erases the header at once and the pixels in a background task. The app, the sim stand-in (`sim/gallery_sim.c`) and the web
 simulator share `gallery_count/slot/load/delete`; `sim/gal_test.c` checks the base64/CRC codecs. The menu now holds 24 app slots: the arrays in shell.c are `[24]`, full.

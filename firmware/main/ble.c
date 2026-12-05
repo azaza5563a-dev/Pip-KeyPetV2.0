@@ -750,6 +750,9 @@ static int dbg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt 
     if (dbg_conn != conn) {
         dbg_conn = conn;
         ESP_LOGI(TAG, "debug page connected");
+        /* 7.5..15 ms between packets: a photo goes in as thousands of small lines, and every answer rides on a packet too */
+        struct ble_gap_upd_params fast = {.itvl_min = 6, .itvl_max = 12, .latency = 0, .supervision_timeout = 400};
+        ble_gap_update_params(conn, &fast);
         advertise();
     }
     static char line[200];

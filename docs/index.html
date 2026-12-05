@@ -249,7 +249,7 @@ details p{margin:8px 0 0}
     <section data-tab="gallery" hidden>
       <div class="head"><div>
         <h2>Галерея</h2>
-        <p>Фото можно только <b>положить на брелок</b> и <b>удалить</b>. Обратно с брелока они не скачиваются ни на компьютер, ни на телефон: их можно только смотреть на его экране (приложение «Галерея»).</p>
+        <p>Фото можно только <b>положить на брелок</b> и <b>удалить</b>. Обратно с брелока они не скачиваются ни на компьютер, ни на телефон: их можно только смотреть на его экране (приложение «Галерея»). Загрузка идёт по кабелю или по Bluetooth.</p>
       </div></div>
       <div class="card">
         <h3>Фото на брелоке</h3>
@@ -261,7 +261,7 @@ details p{margin:8px 0 0}
         <p class="muted" id="galState"></p>
         <div class="row" id="galList"></div>
         <div class="row"><button id="galDelAll">Удалить все фото</button></div>
-        <p class="muted">Фото обрезается по центру до квадрата и сжимается до 466 × 466 (экран брелока круглый). Одно фото грузится несколько секунд, все 52 места занимают память целиком. Загрузка идёт только по кабелю, по Bluetooth её нет.</p>
+        <p class="muted">Фото обрезается по центру до квадрата и сжимается до 466 × 466 (экран брелока круглый). По кабелю одно фото грузится несколько секунд. <b>По Bluetooth</b> (кнопка «Без кабеля, по Bluetooth» слева, нужен Chrome на компьютере или на Android; на iPhone Bluetooth в браузере не работает) примерно полминуты - минуту на фото: не закрывай страницу и держи брелок рядом.</p>
       </div>
     </section>
 
@@ -449,7 +449,7 @@ function fill() {
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
   showClock();
-  if (port && !galAsked) { galAsked = true; galRefresh(); }
+  if (galLink() && !galAsked) { galAsked = true; galRefresh(); }
   if (cfg.utc !== undefined && cfg.utc < 1735689600 && !autoSynced) { autoSynced = true; syncTime(); }
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
 }
@@ -468,7 +468,9 @@ async function syncTime() {
   flashSaved('savedTime');
 }
 /* ===== Галерея: фото идут на брелок (только по кабелю) и удаляются; обратного пути нет ===== */
-const GAL = {W: 466, PIX: 466 * 466 * 2, CH: 360};
+const GAL = {W: 466, PIX: 466 * 466 * 2};
+const galLink = () => !!(port || ble); /* the cable, else Bluetooth */
+const galBle = () => !port && !!ble;  /* Bluetooth lines are at most 159 characters: 96-byte pieces, ten in flight; the cable takes 360 and four */
 let galUsed = [], galBusy = [], galMax = 52, galWorking = false, galAsked = false, galResolve = null;
 const pq = []; let pwake = null;
 function pPush(l) { pq.push(l); if (pwake) { const f = pwake; pwake = null; f(); } }
@@ -503,9 +505,9 @@ async function toPixels(file) { /* centre crop to a square, 466 x 466, RGB565 li
   return out;
 }
 function galRender() {
-  const on = !!port;
+  const on = galLink();
   $('galUp').disabled = $('galFiles').disabled = $('galDelAll').disabled = !on || galWorking;
-  $('galInfo').textContent = on ? `На брелоке: ${galUsed.length} из ${galMax} фото.` : 'Подключи брелок по кабелю кнопкой слева: здесь появится список его фото.';
+  $('galInfo').textContent = on ? `На брелоке: ${galUsed.length} из ${galMax} фото.` : 'Подключи брелок кнопкой слева (по кабелю или по Bluetooth): здесь появится список его фото.';
   $('galList').replaceChildren(...galUsed.map((slot, k) => {
     const b = Object.assign(document.createElement('button'), {textContent: `Фото ${k + 1} · удалить`, disabled: galWorking});
     b.onclick = () => galDelete([slot]);
@@ -514,7 +516,7 @@ function galRender() {
   $('galDelAll').hidden = !galUsed.length;
 }
 async function galRefresh() {
-  if (!port) { galUsed = []; galRender(); return; }
+  if (!galLink()) { galUsed = []; galRender(); return; }
   const p = new Promise(r => { galResolve = r; setTimeout(r, 3000); });
   await send('pics');
   await p;
@@ -528,9 +530,10 @@ async function galDelete(slots) {
   galWorking = false; await galRefresh();
 }
 async function galUpload(files) {
-  if (!port || !files.length) return;
+  if (!galLink() || !files.length) return;
   galWorking = true; galRender();
   let done = 0;
+  const ch = galBle() ? 96 : 360, win = galBle() ? 10 : 4;
   try {
     for (const [fi, file] of [...files].entries()) {
       await galRefresh();
@@ -544,10 +547,10 @@ async function galUpload(files) {
       galState(tag + ': очищаю место на брелоке…');
       await pNext(l => l === `@P b ${free} ok`, 60000);
       let sent = 0, acked = 0;
-      for (let off = 0; off < px.length; off += GAL.CH) {
-        if (sent - acked >= 4) { await pNext(l => l.startsWith(`@P w ${free} `)); acked++; }
-        await send(`pic w ${free} ${off.toString(16)} ${b64(px.subarray(off, off + GAL.CH))}`);
-        if (++sent % 40 === 0) galState(`${tag}: ${Math.round(off * 100 / px.length)}%`);
+      for (let off = 0; off < px.length; off += ch) {
+        if (sent - acked >= win) { await pNext(l => l.startsWith(`@P w ${free} `)); acked++; }
+        await send(`pic w ${free} ${off.toString(16)} ${b64(px.subarray(off, off + ch))}`);
+        if (++sent % (galBle() ? 120 : 40) === 0) galState(`${tag}: ${Math.round(off * 100 / px.length)}%`);
       }
       while (acked < sent) { await pNext(l => l.startsWith(`@P w ${free} `)); acked++; }
       await send(`pic e ${free} ${crc.toString(16)}`);

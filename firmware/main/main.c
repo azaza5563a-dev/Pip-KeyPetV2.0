@@ -549,14 +549,22 @@ static void audio_task(void *arg)
     xTaskCreate(mic_task, "mic", 3072, NULL, 4, NULL); /* after the speaker: it set up the I2S both share */
     static int16_t buf[256];
     bool open = true;
+    int quiet_ms = 0;
     for (;;) {
         if (!voice_busy()) {
-            /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut) */
-            if (open && !panel_want && !mic_on()) esp_codec_dev_close(spk), open = false;
+            /* an open codec keeps the amplifier on, and it hisses at the ear even on silence: shut it as soon as Pip has been quiet
+               for a moment, screen lit or not. The mic shares the I2S, so while it runs the speaker stays open. */
+            quiet_ms += 20;
+            if (open && quiet_ms >= 300 && !mic_on()) esp_codec_dev_close(spk), open = false;
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
-        if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, 70);
+        quiet_ms = 0;
+        if (!open) {
+            open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, 70);
+            memset(buf, 0, sizeof buf); /* let the amplifier settle on silence first: no click when he starts to speak */
+            for (int i = 0; i < 3; i++) esp_codec_dev_write(spk, buf, sizeof buf);
+        }
         voice_render(buf, 256);
         esp_codec_dev_write(spk, buf, sizeof buf);
     }
