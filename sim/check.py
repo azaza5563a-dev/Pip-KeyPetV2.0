@@ -42,7 +42,7 @@ def check(name, cond, info):
 ok = True
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
-for name, what in (("calc_test", "calculator arithmetic"), ("time_test", "setting the clock by hand")):
+for name, what in (("calc_test", "calculator arithmetic"), ("time_test", "setting the clock by hand"), ("gal_test", "gallery codecs and layout")):
     r = subprocess.run([os.path.join(os.path.dirname(sim), name)], capture_output=True, text=True)
     ok &= check(f"{what} ({name})", r.returncode == 0, r.stderr.strip())
 imgs = {n: run(e, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
@@ -71,6 +71,20 @@ ok &= check("Время: - moves the hour back by an hour", -3610 <= int(st2["ut
 c0, _ = run("0.1:ocalc", 0.6, "calc0")
 c1, _ = run("0.1:ocalc 0.3:d129,232 0.35:u", 0.8, "calc1")
 ok &= check("Калькулятор: a key changes the display", list(c0.getdata()) != list(c1.getdata()), "")
+
+# Галерея: browse (a tap on the right half), then delete with a long press and "Удалить" (the sim has four photos)
+g0, st = run("0.1:ogallery", 0.8, "gal0")
+ok &= check("Галерея: opens with the photos", st["photos"] == "4", st.get("photos"))
+g1, _ = run("0.1:ogallery 0.4:d350,233 0.45:u", 0.9, "gal1")
+ok &= check("Галерея: a tap on the right half shows the next photo", list(g0.getdata()) != list(g1.getdata()), "")
+g2, _ = run("0.1:ogallery 0.4:d120,233 0.45:u", 0.9, "gal2")
+ok &= check("Галерея: a tap on the left half shows the one before", list(g2.getdata()) != list(g0.getdata()), "")
+a1, _ = run("0.1:ogallery 0.4:d350,233 1.0:u", 1.4, "gal_ask")
+ok &= check("Галерея: a long press asks before deleting", list(a1.getdata()) != list(g0.getdata()), "")
+_, st = run("0.1:ogallery 0.4:d350,233 1.0:u 1.3:d168,252 1.35:u", 1.8, "gal_del")
+ok &= check("Галерея: delete removes the photo", st["photos"] == "3", st.get("photos"))
+_, st = run("0.1:ogallery 0.4:d350,233 1.0:u 1.3:d298,252 1.35:u", 1.8, "gal_keep")
+ok &= check("Галерея: cancel keeps the photo", st["photos"] == "4", st.get("photos"))
 
 # tilt the right side down: accelerometer x goes negative, eyes slide right
 still, _ = run("0:a0,1,0", 1.5, "still")
@@ -284,7 +298,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "qr"), st)
-app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote", "calc", "settime"]
+app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote", "calc", "settime", "gallery"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())

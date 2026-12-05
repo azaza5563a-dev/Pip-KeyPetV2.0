@@ -16,6 +16,7 @@
 #include "esp_heap_caps.h"
 #include "esp_partition.h"
 #include "esp_timer.h"
+#include "gallery.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -221,6 +222,30 @@ static void field(char *dst, size_t n, char **s) /* the next "|"-separated field
     *s = e ? e + 1 : *s + strlen(*s);
 }
 
+/* the gallery, over the cable only (a Bluetooth line is too short for a piece):
+   pic b <slot>  erase the slot · pic w <slot> <hex offset> <base64 piece>  · pic e <slot> <hex crc32>  check and publish · pic d <slot>  delete.
+   Answers: @P b <slot> ok · @P w <slot> <bytes so far> · @P e <slot> ok · @P d <slot> ok · @P err <op> <slot> <code>. No command reads a photo back. */
+static void pic(char **arg, int n)
+{
+    char o[80];
+    int slot = atoi(arg[2]), r = -9;
+    char op = arg[1][0];
+    uint32_t off = 0;
+    if (op == 'b') r = gallery_begin(slot);
+    else if (op == 'w' && n > 4) {
+        uint8_t d[400];
+        long len = gal_b64_decode(arg[4], d, sizeof d);
+        off = (uint32_t)strtoul(arg[3], NULL, 16);
+        r = len < 0 ? -8 : gallery_write(slot, off, d, (size_t)len);
+        if (!r) off += (uint32_t)len;
+    } else if (op == 'e' && n > 3) r = gallery_end(slot, (uint32_t)strtoul(arg[3], NULL, 16));
+    else if (op == 'd') gallery_delete(slot), r = 0;
+    if (r) snprintf(o, sizeof o, "@P err %c %d %d\n", op, slot, r);
+    else if (op == 'w') snprintf(o, sizeof o, "@P w %d %u\n", slot, (unsigned)off);
+    else snprintf(o, sizeof o, "@P %c %d ok\n", op, slot);
+    put(o);
+}
+
 static void command(char *line)
 {
     /* the profile, with spaces in it: name first|last|org, link i service|handle|url (an empty url clears it) */
@@ -255,6 +280,14 @@ static void command(char *line)
     if (!strcmp(c, "tune")) { tune(); return; }
     if (!strcmp(c, "config")) { config(); return; }
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
+    if (!strcmp(c, "pics")) {
+        char b[260], o[280];
+        gallery_json(b, sizeof b);
+        snprintf(o, sizeof o, "@G %s\n", b);
+        put(o);
+        return;
+    }
+    if (!strcmp(c, "pic") && n > 2) { pic(arg, n); return; }
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
     if (!strcmp(c, "mood") && n > 1) pip_set_mood((int)a1);
@@ -302,11 +335,11 @@ static void debug_task(void *arg)
 {
     (void)arg;
     usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    cfg.rx_buffer_size = 512;
+    cfg.rx_buffer_size = 2048; /* a photo goes in as 360-byte pieces, a few on the way at a time */
     ble_lines = xQueueCreateWithCaps(8, 160, MALLOC_CAP_SPIRAM); /* internal RAM is the scarce one */
     hist_load();
     if (usb_serial_jtag_driver_install(&cfg) != ESP_OK) vTaskDelete(NULL);
-    static char line[200];
+    static char line[640];
     int len = 0;
     int64_t next_status = 0, next_hist = 0;
     for (;;) {

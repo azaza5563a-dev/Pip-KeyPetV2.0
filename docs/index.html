@@ -149,6 +149,7 @@ details p{margin:8px 0 0}
 
     <nav id="tabs">
       <button data-tab="settings" class="on">Настройки</button>
+      <button data-tab="gallery">Галерея</button>
       <button data-tab="flash">Прошить / обновить</button>
       <button data-tab="dev">Для разработчиков</button>
     </nav>
@@ -245,6 +246,25 @@ details p{margin:8px 0 0}
       </div>
     </section>
 
+    <section data-tab="gallery" hidden>
+      <div class="head"><div>
+        <h2>Галерея</h2>
+        <p>Фото можно только <b>положить на брелок</b> и <b>удалить</b>. Обратно с брелока они не скачиваются ни на компьютер, ни на телефон: их можно только смотреть на его экране (приложение «Галерея»).</p>
+      </div></div>
+      <div class="card">
+        <h3>Фото на брелоке</h3>
+        <p class="muted" id="galInfo">Подключи брелок по кабелю кнопкой слева: здесь появится список его фото.</p>
+        <div class="row">
+          <input type="file" id="galFiles" accept="image/*" multiple>
+          <button class="main" id="galUp">Загрузить на брелок</button>
+        </div>
+        <p class="muted" id="galState"></p>
+        <div class="row" id="galList"></div>
+        <div class="row"><button id="galDelAll">Удалить все фото</button></div>
+        <p class="muted">Фото обрезается по центру до квадрата и сжимается до 466 × 466 (экран брелока круглый). Одно фото грузится несколько секунд, все 52 места занимают память целиком. Загрузка идёт только по кабелю, по Bluetooth её нет.</p>
+      </div>
+    </section>
+
     <section data-tab="flash" hidden>
       <div class="head"><div>
         <h2>Прошить или обновить Пипа</h2>
@@ -326,6 +346,8 @@ function onLine(l) {
     $('mood').textContent = s.m;
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
   } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
+  else if (l.startsWith('@G ')) { const g = JSON.parse(l.slice(3)); galUsed = g.used; galBusy = g.busy; galMax = g.max; galRender(); if (galResolve) { galResolve(); galResolve = null; } }
+  else if (l.startsWith('@P ')) pPush(l);
   else if (l.startsWith('@B ') && batRows) {
     if (l === '@B end') {
       const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent\n' + batRows.map(r => {
@@ -364,7 +386,7 @@ async function openPort(p) {
   readLoop();
   state('По кабелю', true);
   /* opening the port may reset the keychain: ask until it answers (it boots in ~4 s) */
-  cfg = null; autoSynced = false;
+  cfg = null; autoSynced = false; galAsked = false;
   const ask = setInterval(() => { if (cfg || !port) clearInterval(ask); else send('config'); }, 1000);
 }
 async function closePort() {
@@ -427,6 +449,7 @@ function fill() {
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
   showClock();
+  if (port && !galAsked) { galAsked = true; galRefresh(); }
   if (cfg.utc !== undefined && cfg.utc < 1735689600 && !autoSynced) { autoSynced = true; syncTime(); }
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
 }
@@ -444,6 +467,97 @@ async function syncTime() {
   await send('config');
   flashSaved('savedTime');
 }
+/* ===== Галерея: фото идут на брелок (только по кабелю) и удаляются; обратного пути нет ===== */
+const GAL = {W: 466, PIX: 466 * 466 * 2, CH: 360};
+let galUsed = [], galBusy = [], galMax = 52, galWorking = false, galAsked = false, galResolve = null;
+const pq = []; let pwake = null;
+function pPush(l) { pq.push(l); if (pwake) { const f = pwake; pwake = null; f(); } }
+async function pNext(match, ms = 30000) { /* the next @P answer that matches; an @P err stops everything */
+  const t0 = Date.now();
+  for (;;) {
+    const e = pq.findIndex(l => l.startsWith('@P err'));
+    if (e >= 0) throw new Error('брелок отказал (' + pq.splice(e, 1)[0].slice(7) + ')');
+    const i = pq.findIndex(match);
+    if (i >= 0) return pq.splice(i, 1)[0];
+    if (Date.now() - t0 > ms) throw new Error('брелок не ответил');
+    await new Promise(r => { pwake = r; setTimeout(r, 250); });
+  }
+}
+const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = crcT[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function b64(u) { let s = ''; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
+const galState = s => { $('galState').textContent = s; };
+async function toPixels(file) { /* centre crop to a square, 466 x 466, RGB565 little-endian */
+  const bmp = await createImageBitmap(file);
+  const cv = document.createElement('canvas'); cv.width = cv.height = GAL.W;
+  const g = cv.getContext('2d', {willReadFrequently: true});
+  const k = Math.max(GAL.W / bmp.width, GAL.W / bmp.height), w = bmp.width * k, h = bmp.height * k;
+  g.fillStyle = '#000'; g.fillRect(0, 0, GAL.W, GAL.W);
+  g.drawImage(bmp, (GAL.W - w) / 2, (GAL.W - h) / 2, w, h);
+  bmp.close();
+  const d = g.getImageData(0, 0, GAL.W, GAL.W).data, out = new Uint8Array(GAL.PIX);
+  for (let i = 0, n = GAL.W * GAL.W; i < n; i++) {
+    const v = (d[4 * i] & 0xF8) << 8 | (d[4 * i + 1] & 0xFC) << 3 | d[4 * i + 2] >> 3;
+    out[2 * i] = v & 255; out[2 * i + 1] = v >> 8;
+  }
+  return out;
+}
+function galRender() {
+  const on = !!port;
+  $('galUp').disabled = $('galFiles').disabled = $('galDelAll').disabled = !on || galWorking;
+  $('galInfo').textContent = on ? `На брелоке: ${galUsed.length} из ${galMax} фото.` : 'Подключи брелок по кабелю кнопкой слева: здесь появится список его фото.';
+  $('galList').replaceChildren(...galUsed.map((slot, k) => {
+    const b = Object.assign(document.createElement('button'), {textContent: `Фото ${k + 1} · удалить`, disabled: galWorking});
+    b.onclick = () => galDelete([slot]);
+    return b;
+  }));
+  $('galDelAll').hidden = !galUsed.length;
+}
+async function galRefresh() {
+  if (!port) { galUsed = []; galRender(); return; }
+  const p = new Promise(r => { galResolve = r; setTimeout(r, 3000); });
+  await send('pics');
+  await p;
+}
+async function galDelete(slots) {
+  galWorking = true; galRender();
+  try {
+    for (const s of slots) { pq.length = 0; await send(`pic d ${s}`); await pNext(l => l === `@P d ${s} ok`, 10000); }
+    galState(slots.length > 1 ? 'Все фото удалены.' : 'Фото удалено.');
+  } catch (e) { galState('Не получилось: ' + e.message); }
+  galWorking = false; await galRefresh();
+}
+async function galUpload(files) {
+  if (!port || !files.length) return;
+  galWorking = true; galRender();
+  let done = 0;
+  try {
+    for (const [fi, file] of [...files].entries()) {
+      await galRefresh();
+      const free = Array.from({length: galMax}, (_, i) => i).find(i => !galUsed.includes(i) && !galBusy.includes(i));
+      if (free === undefined) { galState(`Место закончилось (${galMax} фото). Удали лишние.`); break; }
+      const tag = `Фото ${fi + 1} из ${files.length}`;
+      galState(tag + ': подготовка…');
+      const px = await toPixels(file), crc = crc32(px);
+      pq.length = 0;
+      await send(`pic b ${free}`);
+      galState(tag + ': очищаю место на брелоке…');
+      await pNext(l => l === `@P b ${free} ok`, 60000);
+      let sent = 0, acked = 0;
+      for (let off = 0; off < px.length; off += GAL.CH) {
+        if (sent - acked >= 4) { await pNext(l => l.startsWith(`@P w ${free} `)); acked++; }
+        await send(`pic w ${free} ${off.toString(16)} ${b64(px.subarray(off, off + GAL.CH))}`);
+        if (++sent % 40 === 0) galState(`${tag}: ${Math.round(off * 100 / px.length)}%`);
+      }
+      while (acked < sent) { await pNext(l => l.startsWith(`@P w ${free} `)); acked++; }
+      await send(`pic e ${free} ${crc.toString(16)}`);
+      await pNext(l => l === `@P e ${free} ok`);
+      done++;
+    }
+    if (done) galState(done === 1 ? 'Фото загружено.' : `Загружено фото: ${done}.`);
+  } catch (e) { galState('Не получилось: ' + e.message + (done ? ` (загружено до этого: ${done})` : '')); }
+  galWorking = false; $('galFiles').value = ''; await galRefresh();
+}
 const flashSaved = id => { $(id).classList.add('show'); setTimeout(() => $(id).classList.remove('show'), 1500); };
 $('saveName').onclick = () => { send(`name ${clean($('first').value)}|${clean($('last').value)}|${clean($('org').value)}`); flashSaved('savedName'); };
 $('saveLinks').onclick = async () => {
@@ -455,6 +569,9 @@ $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));
 $('theme').onchange = e => send('theme ' + e.target.value);
 $('syncTime').onclick = syncTime;
+$('galUp').onclick = () => galUpload($('galFiles').files);
+$('galDelAll').onclick = () => { if (confirm('Удалить все фото с брелока?')) galDelete([...galUsed]); };
+galRender();
 $('eyes').onchange = e => send('eyes ' + e.target.value);
 $('privacy').onchange = e => send('privacy ' + e.target.value);
 $('feats').onchange = e => send(`feat ${e.target.id.slice(1)} ${e.target.checked ? 1 : 0}`);

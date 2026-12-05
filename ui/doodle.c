@@ -189,6 +189,13 @@ static float glyph(int icon, float x, float y)
             for (int c = 0; c < 3; c++) keys = fminf(keys, box(x - (c - 1) * 15.0f, y - (r - 1) * 15.0f + 12, 4.5f, 4.5f, 2));
         return fmaxf(body, -fminf(screen, keys));
     }
+    case ICON_GALLERY: { /* a picture frame: a sun and two hills inside */
+        float frame = fabsf(box(x, y, 38, 30, 7)) - 4.0f;
+        float sun = hypotf(x + 16, y + 10) - 6.5f;
+        float hills = fminf(fminf(segment(x, y, -27, 18, -8, -3, 3.5f), segment(x, y, -8, -3, 4, 10, 3.5f)),
+                            fminf(segment(x, y, 4, 10, 14, 1, 3.5f), segment(x, y, 14, 1, 27, 18, 3.5f)));
+        return fminf(frame, fminf(sun, hills));
+    }
     case ICON_SETTIME: { /* a clock face with a plus: the hands can be set */
         float d = fminf(ring(x, y, 31, 4.5f), fminf(segment(x, y, 0, 0, 0, -19, 4), segment(x, y, 0, 0, 13, 8, 4)));
         float plus = fminf(box(x - 33, y + 31, 11, 3.5f, 1.5f), box(x - 33, y + 31, 3.5f, 11, 1.5f));

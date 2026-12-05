@@ -2,6 +2,7 @@
    Colours, fonts, the clock face and the meters come from the current theme (theme.h). */
 #include "calc.h"
 #include "doodle.h"
+#include "gallery.h"
 #include "maze.h"
 #include "mic.h"
 #include "phone.h"
@@ -2450,6 +2451,128 @@ static void ts_open(lv_obj_t *scr)
 
 static void ts_close(void) { lv_timer_delete(tsa.timer); }
 
+/* ================= галерея: the photos on the board (ui/gallery.h). They go in over the cable from the panel and can be deleted here
+   (a long press) or there; nothing lets one out again. A tap on the right half shows the next, on the left half the one before. ================= */
+
+static struct {
+    lv_obj_t *scr, *img, *count, *empty[2], *ask[4];
+    lv_image_dsc_t dsc;
+    uint16_t *px; /* one photo, GAL_PIX_BYTES, kept between visits (the PSRAM has the room) */
+    int n, at, slots[GAL_MAX];
+    bool asking;
+} gal;
+
+static void gal_show(void)
+{
+    if (!gal.n || !gal.px) return;
+    if (!gallery_load(gal.slots[gal.at], gal.px)) memset(gal.px, 0, GAL_PIX_BYTES);
+    lv_obj_invalidate(gal.img);
+    lv_label_set_text_fmt(gal.count, "%d / %d", gal.at + 1, gal.n);
+}
+
+static void gal_reload(void)
+{
+    gal.n = gallery_count() < GAL_MAX ? gallery_count() : GAL_MAX;
+    for (int i = 0; i < gal.n; i++) gal.slots[i] = gallery_slot(i);
+    if (gal.at >= gal.n) gal.at = gal.n - 1;
+    if (gal.at < 0) gal.at = 0;
+    for (int i = 0; i < 2; i++) {
+        if (gal.n) lv_obj_add_flag(gal.empty[i], LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_remove_flag(gal.empty[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (gal.n) lv_obj_remove_flag(gal.img, LV_OBJ_FLAG_HIDDEN), lv_obj_remove_flag(gal.count, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(gal.img, LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(gal.count, LV_OBJ_FLAG_HIDDEN);
+    gal_show();
+}
+
+static void gal_step(lv_event_t *e)
+{
+    if (gal.asking || gal.n < 2) return;
+    gal.at = (gal.at + (int)(intptr_t)lv_event_get_user_data(e) + gal.n) % gal.n;
+    gal_show();
+}
+
+static void gal_ask_close(void)
+{
+    for (int i = 0; i < 4; i++)
+        if (gal.ask[i]) lv_obj_delete_async(gal.ask[i]), gal.ask[i] = NULL;
+    gal.asking = false;
+}
+
+static void gal_no(lv_event_t *e) { (void)e, gal_ask_close(); }
+
+static void gal_yes(lv_event_t *e)
+{
+    (void)e;
+    if (gal.n) gallery_delete(gal.slots[gal.at]);
+    gal_ask_close();
+    gal_reload();
+}
+
+static void gal_hold(lv_event_t *e) /* a long press: delete this photo? */
+{
+    (void)e;
+    if (gal.asking || !gal.n) return;
+    gal.asking = true;
+    lv_obj_t *dim = gal.ask[0] = lv_obj_create(gal.scr);
+    lv_obj_remove_style_all(dim);
+    lv_obj_set_size(dim, SCR, SCR);
+    lv_obj_set_style_bg_color(dim, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(dim, LV_OPA_80, 0);
+    lv_obj_add_flag(dim, LV_OBJ_FLAG_CLICKABLE); /* takes the taps, so the photo underneath does not step */
+    gal.ask[1] = th_text_at(gal.scr, th->body, th->text, "Удалить фото?", -1, 160);
+    gal.ask[2] = th_button_at(gal.scr, SCR / 2 - 120, 230, 110, "Удалить", true, gal_yes);
+    gal.ask[3] = th_button_at(gal.scr, SCR / 2 + 10, 230, 110, "Отмена", false, gal_no);
+}
+
+static bool gal_button(int id)
+{
+    if (id != PIP_BTN_PWR) return false;
+    if (!gal.asking && gal.n > 1) gal.at = (gal.at + 1) % gal.n, gal_show(); /* the top key: the next photo */
+    return true;
+}
+
+static void gal_zone(lv_obj_t *scr, int x, int dir)
+{
+    lv_obj_t *z = lv_obj_create(scr);
+    lv_obj_remove_style_all(z);
+    lv_obj_set_size(z, SCR / 2, SCR);
+    lv_obj_set_pos(z, x, 0);
+    lv_obj_add_flag(z, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(z, gal_step, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)dir); /* not after a long press */
+    lv_obj_add_event_cb(z, gal_hold, LV_EVENT_LONG_PRESSED, NULL);
+}
+
+static void gal_open(lv_obj_t *scr)
+{
+    if (!gal.px) gal.px = malloc(GAL_PIX_BYTES);
+    gal.scr = scr;
+    gal.asking = false;
+    for (int i = 0; i < 4; i++) gal.ask[i] = NULL;
+    gal.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    gal.dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    gal.dsc.header.w = GAL_W, gal.dsc.header.h = GAL_W, gal.dsc.header.stride = GAL_W * 2;
+    gal.dsc.data_size = GAL_PIX_BYTES;
+    gal.dsc.data = (const uint8_t *)gal.px;
+    if (gal.px) memset(gal.px, 0, GAL_PIX_BYTES);
+    gal.img = lv_image_create(scr);
+    lv_image_set_src(gal.img, &gal.dsc);
+    lv_obj_set_pos(gal.img, 0, 0);
+    gal_zone(scr, 0, -1);
+    gal_zone(scr, SCR / 2, 1);
+    gal.count = th_text_at(scr, th->small, th->text, "", -1, 26);
+    lv_obj_set_style_bg_color(gal.count, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(gal.count, LV_OPA_60, 0);
+    lv_obj_set_style_pad_hor(gal.count, 10, 0);
+    lv_obj_set_style_pad_ver(gal.count, 3, 0);
+    lv_obj_set_style_radius(gal.count, 10, 0);
+    gal.empty[0] = th_text_at(scr, th->body, th->text, "Фото нет", -1, 160);
+    gal.empty[1] = th_text_at(scr, th->small, th->dim, "загрузи на сайте:\nвкладка «Галерея»", -1, 205);
+    lv_obj_set_style_text_align(gal.empty[1], LV_TEXT_ALIGN_CENTER, 0);
+    gal_reload();
+    if (!gal.px) lv_obj_add_flag(gal.img, LV_OBJ_FLAG_HIDDEN); /* out of memory: no picture rather than a crash */
+}
+
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
 
 const app_t apps[] = {
@@ -2465,6 +2588,7 @@ const app_t apps[] = {
     {.id = "torch", .name = "Фонарик", .icon = ICON_TORCH, .color = 0xFFD600, .open = torch_open, .awake = true},
     {.id = "calc", .name = "Калькулятор", .icon = ICON_CALC, .color = 0xFF9F0A, .open = calc_open, .awake = true},
     {.id = "settime", .name = "Время", .icon = ICON_SETTIME, .color = 0x64D2FF, .open = ts_open, .close = ts_close, .button = ts_button, .awake = true},
+    {.id = "gallery", .name = "Галерея", .icon = ICON_GALLERY, .color = 0xBF5AF2, .open = gal_open, .button = gal_button, .awake = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0xDB34F2, .open = games_open},
     {.id = "style", .name = "Стиль", .icon = ICON_THEME, .color = 0x3CD3FE, .open = style_open, .button = style_button},
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .color = 0xFF375F, .open = phone_notify_open, .close = phone_notify_close,

@@ -29,6 +29,7 @@
 #include "mic.h"
 #include "lvgl.h"
 #include "pet.h"
+#include "gallery.h"
 #include "pip.h"
 #include "shell.h"
 #include "theme.h"
@@ -252,9 +253,9 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d eyes=%d utc=%lld tz=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d eyes=%d photos=%d utc=%lld tz=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
-           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(), pip_eye_style_get(),
+           *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(), pip_eye_style_get(), gallery_count(),
            (long long)shell_utc_time(), shell_tz_min(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

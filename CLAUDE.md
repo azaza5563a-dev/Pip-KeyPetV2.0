@@ -86,6 +86,13 @@ time (`ts_step`) and hands the result to the host with `shell_clock_set(utc, tz)
 with the debug command `time <unix utc s> <tz min>` and reads `utc`/`tz` from `@C`; it sets the time itself when the board's is before 2025.
 pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
 
+**Галерея** (`ui/gallery.h`, `ui/galcodec.h`, `firmware/main/gallery.c`, the app in `ui/apps.c`, the panel's «Галерея» tab): photos live in the `storage`
+partition from 1 MB on (the mood history has the first 24 KB, the battery log 64..80 KB), 52 slots of 448 KB: a 4 KB header sector written LAST (and only after the
+upload's CRC-32 matched), then 466 x 466 RGB565. They go in over the cable only: debug link `pic b <slot>` (erase), `pic w <slot> <hex offset> <base64 360 bytes>`,
+`pic e <slot> <hex crc32>`, `pic d <slot>`, `pics` -> `@G {max,used,busy}`, answers `@P ...`. Deliberately NO command reads a photo back (the owner wanted
+upload and delete only). A delete erases the header at once and the pixels in a background task. The app, the sim stand-in (`sim/gallery_sim.c`) and the web
+simulator share `gallery_count/slot/load/delete`; `sim/gal_test.c` checks the base64/CRC codecs. The menu now holds 24 app slots: the arrays in shell.c are `[24]`, full.
+
 **Themes**: `themes[]` in `ui/theme.c`, new ones go at the END of the enum (the index is stored in NVS and sent by the panel). Янтарь and Мята are colour
 variants of Приборка (same fonts, `ICONS_OUTLINE`, `MENU_LIST`); Фосфор is a colour variant of Диагностика. `TH_TERMINAL` is `th->terminal`, a field,
 not a pointer compare, so a new terminal-look theme only sets `.terminal = true`. The Style app offers every non-hidden theme: five fit (the terminal
