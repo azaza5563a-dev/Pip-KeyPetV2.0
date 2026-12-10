@@ -55,3 +55,26 @@ static inline uint32_t gal_crc32(uint32_t crc, const uint8_t *p, size_t n)
     }
     return ~crc;
 }
+
+/* Zooming the gallery's photo: zoom100 is 100 (the whole photo), 200 (2x), 300 (3x); (ox, oy) is the window's top-left corner in photo pixels.
+   The window is ceil(466 * 100 / zoom100) photo pixels wide, so the last screen column still lands inside the photo. */
+static inline int gal_view_size(int zoom100) { return (GAL_W * 100 + zoom100 - 1) / zoom100; }
+
+static inline void gal_view_clamp(int zoom100, int *ox, int *oy)
+{
+    int m = GAL_W - gal_view_size(zoom100);
+    *ox = *ox < 0 ? 0 : *ox > m ? m : *ox;
+    *oy = *oy < 0 ? 0 : *oy > m ? m : *oy;
+}
+
+/* The screen's GAL_W x GAL_W RGB565 from the photo src: each photo pixel becomes a block (nearest neighbour). Clamp (ox, oy) first. */
+static inline void gal_view_render(const uint16_t *src, uint16_t *dst, int zoom100, int ox, int oy)
+{
+    int16_t col[GAL_W];
+    for (int x = 0; x < GAL_W; x++) col[x] = (int16_t)(ox + x * 100 / zoom100);
+    for (int y = 0; y < GAL_W; y++) {
+        const uint16_t *r = src + (size_t)(oy + y * 100 / zoom100) * GAL_W;
+        uint16_t *d = dst + (size_t)y * GAL_W;
+        for (int x = 0; x < GAL_W; x++) d[x] = r[col[x]];
+    }
+}

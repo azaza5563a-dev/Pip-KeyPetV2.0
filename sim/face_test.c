@@ -3,13 +3,14 @@
 #include "eyestyle.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
 #include <string.h>
 
 /* not assert(): the build is Release, NDEBUG would compile it away */
 #define CHECK(c, msg) do { if (!(c)) { fprintf(stderr, "FAIL: %s\n", msg); exit(1); } } while (0)
 
 #define S 466
-static uint16_t a[S * S], b[S * S];
+static uint16_t a[S * S], b[S * S], a2[S * S];
 
 static face_t eye(float lid, float smile, float wob_t)
 {
@@ -55,7 +56,7 @@ int main(void)
        every other one keeps its pupils sane and draws something different */
     {
         face_t p = eye(0.1f, 0.1f, 0.5f), q = p;
-        eyestyle_apply(EYES_CLASSIC, &q, 255, 200, 120);
+        eyestyle_apply(EYES_CLASSIC, &q, 255, 200, 120, 0);
         CHECK(q.color == (uint16_t)((255 & 0xF8) << 8 | (200 & 0xFC) << 3 | 120 >> 3), "classic eyes: colour changed");
         CHECK(q.pupil_color == 0x18C3 && !memcmp(&q.eye, &p.eye, sizeof p.eye), "classic eyes: not the original");
         memset(a, 0, sizeof a);
@@ -63,12 +64,20 @@ int main(void)
         for (int st = 1; st < EYES_COUNT; st++) {
             face_t s2 = eye(0.1f, 0.1f, 0.5f);
             s2.heart_color = 0xFA2F;
-            eyestyle_apply(st, &s2, 255, 255, 255);
+            eyestyle_apply(st, &s2, 255, 255, 255, 0);
             for (int i = 0; i < 2; i++)
                 CHECK(s2.eye[i].pw >= 0.06f && s2.eye[i].pw <= 1.25f && s2.eye[i].ph >= 0.06f && s2.eye[i].ph <= 1.25f, "eye style: pupil size out of range");
             memset(b, 0, sizeof b);
             face_draw(&s2, b, S, S);
             CHECK(memcmp(a, b, sizeof a), "eye style looks like the classic eyes");
+            /* time changes only the two wandering-colour styles; the rest never flicker */
+            face_t s3 = eye(0.1f, 0.1f, 0.5f);
+            s3.heart_color = 0xFA2F;
+            eyestyle_apply(st, &s3, 255, 255, 255, 4000);
+            memset(a2, 0, sizeof a2);
+            face_draw(&s3, a2, S, S);
+            bool wanders = st == EYES_RAINBOW || st == EYES_GALAXY;
+            CHECK(wanders == (memcmp(b, a2, sizeof b) != 0), wanders ? "a wandering-colour style does not change with time" : "a static eye style depends on time");
         }
     }
     puts("face_test ok");

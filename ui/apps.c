@@ -3,6 +3,7 @@
 #include "calc.h"
 #include "doodle.h"
 #include "gallery.h"
+#include "minigames.h"
 #include "maze.h"
 #include "mic.h"
 #include "phone.h"
@@ -13,6 +14,7 @@
 #include "timeset.h"
 #include "voice.h"
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -2451,23 +2453,40 @@ static void ts_open(lv_obj_t *scr)
 
 static void ts_close(void) { lv_timer_delete(tsa.timer); }
 
-/* ================= галерея: the photos on the board (ui/gallery.h). They go in over the cable from the panel and can be deleted here
-   (a long press) or there; nothing lets one out again. A tap on the right half shows the next, on the left half the one before. ================= */
+/* ================= галерея: the photos on the board (ui/gallery.h). They go in over the cable or Bluetooth from the panel and can be deleted
+   here (a long press) or there; nothing lets one out again. The screen is three touch zones: the left third shows the photo before, the right
+   third the next, the middle third zooms (2x, 3x, back); zoomed, a finger moves the photo, the side zones stay quiet and the top key resets. ================= */
 
 static struct {
     lv_obj_t *scr, *img, *count, *empty[2], *ask[4];
     lv_image_dsc_t dsc;
-    uint16_t *px; /* one photo, GAL_PIX_BYTES, kept between visits (the PSRAM has the room) */
+    uint16_t *px;  /* what the screen shows: the dsc always points here, a copy of src or a zoomed window of it */
+    uint16_t *src; /* the whole photo as read from the flash. Both are kept between visits (the PSRAM has the room) */
     int n, at, slots[GAL_MAX];
+    int zoom, ox, oy; /* 100 = whole, 200, 300; the window's corner in photo pixels */
+    int drag;         /* how far the finger has moved since it went down: a drag is not a tap */
     bool asking;
 } gal;
 
-static void gal_show(void)
+static void gal_view(void)
 {
-    if (!gal.n || !gal.px) return;
-    if (!gallery_load(gal.slots[gal.at], gal.px)) memset(gal.px, 0, GAL_PIX_BYTES);
+    if (!gal.n || !gal.px || !gal.src) return;
+    if (gal.zoom <= 100) memcpy(gal.px, gal.src, GAL_PIX_BYTES);
+    else {
+        gal_view_clamp(gal.zoom, &gal.ox, &gal.oy);
+        gal_view_render(gal.src, gal.px, gal.zoom, gal.ox, gal.oy);
+    }
     lv_obj_invalidate(gal.img);
-    lv_label_set_text_fmt(gal.count, "%d / %d", gal.at + 1, gal.n);
+    if (gal.zoom > 100) lv_label_set_text_fmt(gal.count, "%d / %d   x%d", gal.at + 1, gal.n, gal.zoom / 100);
+    else lv_label_set_text_fmt(gal.count, "%d / %d", gal.at + 1, gal.n);
+}
+
+static void gal_show(void) /* another photo: it opens whole */
+{
+    if (!gal.n || !gal.px || !gal.src) return;
+    if (!gallery_load(gal.slots[gal.at], gal.src)) memset(gal.src, 0, GAL_PIX_BYTES);
+    gal.zoom = 100, gal.ox = gal.oy = 0;
+    gal_view();
 }
 
 static void gal_reload(void)
@@ -2482,13 +2501,6 @@ static void gal_reload(void)
     }
     if (gal.n) lv_obj_remove_flag(gal.img, LV_OBJ_FLAG_HIDDEN), lv_obj_remove_flag(gal.count, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(gal.img, LV_OBJ_FLAG_HIDDEN), lv_obj_add_flag(gal.count, LV_OBJ_FLAG_HIDDEN);
-    gal_show();
-}
-
-static void gal_step(lv_event_t *e)
-{
-    if (gal.asking || gal.n < 2) return;
-    gal.at = (gal.at + (int)(intptr_t)lv_event_get_user_data(e) + gal.n) % gal.n;
     gal_show();
 }
 
@@ -2509,10 +2521,43 @@ static void gal_yes(lv_event_t *e)
     gal_reload();
 }
 
-static void gal_hold(lv_event_t *e) /* a long press: delete this photo? */
+static void gal_down(lv_event_t *e) { (void)e, gal.drag = 0; }
+
+static void gal_pressing(lv_event_t *e) /* a finger held down: measure the drag, and move the zoomed photo with it */
 {
     (void)e;
-    if (gal.asking || !gal.n) return;
+    lv_indev_t *in = lv_indev_active();
+    if (!in || gal.asking) return;
+    lv_point_t v = {0, 0};
+    lv_indev_get_vect(in, &v);
+    gal.drag += (v.x < 0 ? -v.x : v.x) + (v.y < 0 ? -v.y : v.y);
+    if (gal.zoom > 100 && gal.drag > 12 && (v.x || v.y)) {
+        gal.ox -= v.x * 100 / gal.zoom; /* the photo follows the finger: the window goes the other way */
+        gal.oy -= v.y * 100 / gal.zoom;
+        gal_view();
+    }
+}
+
+static void gal_tap(lv_event_t *e) /* the user data: -1 the photo before, 0 zoom, 1 the next */
+{
+    int kind = (int)(intptr_t)lv_event_get_user_data(e);
+    if (gal.asking || gal.drag > 12) return; /* the end of a drag is not a tap */
+    if (kind == 0) {
+        int old = gal_view_size(gal.zoom), cx = gal.ox + old / 2, cy = gal.oy + old / 2; /* zoom around the middle of what is shown */
+        gal.zoom = gal.zoom < 200 ? 200 : gal.zoom < 300 ? 300 : 100;
+        int now = gal_view_size(gal.zoom);
+        gal.ox = cx - now / 2, gal.oy = cy - now / 2;
+        gal_view();
+    } else if (gal.zoom == 100 && gal.n > 1) {
+        gal.at = (gal.at + kind + gal.n) % gal.n;
+        gal_show();
+    }
+}
+
+static void gal_hold(lv_event_t *e) /* a long press at 1x: delete this photo? (zoomed, a long press is just a slow drag) */
+{
+    (void)e;
+    if (gal.asking || !gal.n || gal.zoom != 100 || gal.drag > 12) return;
     gal.asking = true;
     lv_obj_t *dim = gal.ask[0] = lv_obj_create(gal.scr);
     lv_obj_remove_style_all(dim);
@@ -2528,26 +2573,31 @@ static void gal_hold(lv_event_t *e) /* a long press: delete this photo? */
 static bool gal_button(int id)
 {
     if (id != PIP_BTN_PWR) return false;
-    if (!gal.asking && gal.n > 1) gal.at = (gal.at + 1) % gal.n, gal_show(); /* the top key: the next photo */
+    if (gal.asking) return true;
+    if (gal.zoom > 100) gal.zoom = 100, gal_view();                              /* the top key: out of the zoom, */
+    else if (gal.n > 1) gal.at = (gal.at + 1) % gal.n, gal_show();               /* else the next photo */
     return true;
 }
 
-static void gal_zone(lv_obj_t *scr, int x, int dir)
+static void gal_zone(lv_obj_t *scr, int x, int w, int kind)
 {
     lv_obj_t *z = lv_obj_create(scr);
     lv_obj_remove_style_all(z);
-    lv_obj_set_size(z, SCR / 2, SCR);
+    lv_obj_set_size(z, w, SCR);
     lv_obj_set_pos(z, x, 0);
     lv_obj_add_flag(z, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(z, gal_step, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)dir); /* not after a long press */
+    lv_obj_add_event_cb(z, gal_down, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(z, gal_pressing, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(z, gal_tap, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)kind); /* not after a long press */
     lv_obj_add_event_cb(z, gal_hold, LV_EVENT_LONG_PRESSED, NULL);
 }
 
 static void gal_open(lv_obj_t *scr)
 {
     if (!gal.px) gal.px = malloc(GAL_PIX_BYTES);
+    if (!gal.src) gal.src = malloc(GAL_PIX_BYTES);
     gal.scr = scr;
-    gal.asking = false;
+    gal.asking = false, gal.zoom = 100, gal.drag = 0;
     for (int i = 0; i < 4; i++) gal.ask[i] = NULL;
     gal.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     gal.dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -2558,8 +2608,9 @@ static void gal_open(lv_obj_t *scr)
     gal.img = lv_image_create(scr);
     lv_image_set_src(gal.img, &gal.dsc);
     lv_obj_set_pos(gal.img, 0, 0);
-    gal_zone(scr, 0, -1);
-    gal_zone(scr, SCR / 2, 1);
+    gal_zone(scr, 0, 155, -1);
+    gal_zone(scr, 155, 156, 0);
+    gal_zone(scr, 311, 155, 1);
     gal.count = th_text_at(scr, th->small, th->text, "", -1, 26);
     lv_obj_set_style_bg_color(gal.count, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(gal.count, LV_OPA_60, 0);
@@ -2570,7 +2621,283 @@ static void gal_open(lv_obj_t *scr)
     gal.empty[1] = th_text_at(scr, th->small, th->dim, "загрузи на сайте:\nвкладка «Галерея»", -1, 205);
     lv_obj_set_style_text_align(gal.empty[1], LV_TEXT_ALIGN_CENTER, 0);
     gal_reload();
-    if (!gal.px) lv_obj_add_flag(gal.img, LV_OBJ_FLAG_HIDDEN); /* out of memory: no picture rather than a crash */
+    if (!gal.px || !gal.src) lv_obj_add_flag(gal.img, LV_OBJ_FLAG_HIDDEN); /* out of memory: no picture rather than a crash */
+}
+
+/* ================= три новые игры: Память, Реакция, Змейка. The rules are in ui/minigames.h; these are their screens. ================= */
+
+static void say(lv_obj_t *label, const char *text) { lv_label_set_text(label, th_label(text)); }
+
+/* ---- Память: the pads light up, repeat them ---- */
+static const uint32_t sm_color[4] = {0xFF453A, 0x30D158, 0x0A84FF, 0xFFD60A};
+enum { SM_IDLE, SM_SHOW, SM_INPUT, SM_OVER };
+static struct {
+    lv_obj_t *pad[4], *msg, *hint;
+    lv_timer_t *timer;
+    simon_t g;
+    int mode, best;
+    uint32_t t0, lit_until;
+} sm;
+
+static void sm_light(int pad) /* one pad bright (or none: -1), the rest dim */
+{
+    for (int i = 0; i < 4; i++) lv_obj_set_style_bg_opa(sm.pad[i], i == pad ? LV_OPA_COVER : LV_OPA_30, 0);
+}
+
+static void sm_hint(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void sm_hint(const char *fmt, ...)
+{
+    char t[64];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(t, sizeof t, fmt, ap);
+    va_end(ap);
+    say(sm.hint, t);
+}
+
+static void sm_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    uint32_t now = lv_tick_get();
+    if (sm.mode == SM_SHOW) {
+        int32_t dt = (int32_t)(now - sm.t0);
+        if (dt < 0) { sm_light(-1); return; }
+        int idx = dt / 650;
+        if (idx >= sm.g.len) {
+            sm.mode = SM_INPUT;
+            sm_light(-1);
+            say(sm.msg, "Повторяй");
+            return;
+        }
+        sm_light(dt % 650 < 450 ? sm.g.seq[idx] : -1);
+    } else if (sm.mode == SM_INPUT && sm.lit_until && (int32_t)(now - sm.lit_until) >= 0) {
+        sm.lit_until = 0;
+        sm_light(-1);
+    }
+}
+
+static void sm_press(lv_event_t *e)
+{
+    int pad = (int)(intptr_t)lv_event_get_user_data(e);
+    if (sm.mode == SM_IDLE || sm.mode == SM_OVER) {
+        simon_new(&sm.g, lv_tick_get() * 2654435761u + 1);
+        sm.mode = SM_SHOW, sm.t0 = lv_tick_get() + 600;
+        say(sm.msg, "Смотри");
+        sm_hint("раунд %d  рекорд %d", 1, sm.best);
+        return;
+    }
+    if (sm.mode != SM_INPUT) return;
+    sm_light(pad);
+    sm.lit_until = lv_tick_get() + 220;
+    int r = simon_press(&sm.g, pad);
+    int done = r == SIMON_ROUND ? sm.g.len - 1 : sm.g.len - 1 + (r == SIMON_WON);
+    if (r == SIMON_ROUND) {
+        sm.mode = SM_SHOW, sm.t0 = lv_tick_get() + 700;
+        say(sm.msg, "Смотри");
+        sm_hint("раунд %d  рекорд %d", sm.g.len, sm.best > done ? sm.best : done);
+    } else if (r == SIMON_WRONG || r == SIMON_WON) {
+        if (done > sm.best) sm.best = done;
+        sm.mode = SM_OVER;
+        say(sm.msg, r == SIMON_WON ? "Победа!" : "Ошибка");
+        sm_hint("раундов %d  рекорд %d  тап: ещё", done, sm.best);
+    }
+}
+
+static void sm_open(lv_obj_t *scr)
+{
+    int best = sm.best;
+    memset(&sm, 0, sizeof sm);
+    sm.best = best;
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *p = sm.pad[i] = lv_obj_create(scr);
+        lv_obj_remove_style_all(p);
+        lv_obj_set_size(p, 128, 128);
+        lv_obj_set_pos(p, i % 2 ? 237 : 101, i / 2 ? 252 : 120);
+        lv_obj_set_style_radius(p, 28, 0);
+        lv_obj_set_style_bg_color(p, lv_color_hex(sm_color[i]), 0);
+        lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(p, sm_press, LV_EVENT_PRESSED, (void *)(intptr_t)i);
+    }
+    sm_light(-1);
+    sm.msg = th_text_at(scr, th->body, th->text, "Память", -1, 62);
+    sm.hint = th_text_at(scr, th->small, th->dim, "тап: начать", -1, 392);
+    sm.timer = lv_timer_create(sm_tick, 30, NULL);
+}
+
+static void sm_close(void)
+{
+    lv_timer_delete(sm.timer);
+    if (sm.best > 0) pip_action(PIP_ACT_PLAY); /* playing with him counts */
+}
+
+/* ---- Реакция: tap when it turns green ---- */
+static struct {
+    lv_obj_t *bg, *word, *num, *sub;
+    lv_timer_t *timer;
+    react_t r;
+    int shown;
+} rx;
+
+static void rx_paint(void)
+{
+    uint32_t c = 0x23272E;
+    const char *word = "Реакция", *sub = "тап: начать";
+    char s[64];
+    switch (rx.r.state) {
+    case RX_WAIT: c = 0xB3261E, word = "ждите", sub = ""; break;
+    case RX_GO: c = 0x1FA84A, word = "ЖМИ!", sub = ""; break;
+    case RX_EARLY: c = 0xC76A00, word = "Рано!", sub = "тап: ещё раз"; break;
+    case RX_DONE:
+        c = 0x0A5BD6, word = "";
+        snprintf(s, sizeof s, "мс  %s  рекорд %d", react_verdict(rx.r.ms), rx.r.best);
+        sub = s;
+        break;
+    default: break;
+    }
+    lv_obj_set_style_bg_color(rx.bg, lv_color_hex(c), 0);
+    say(rx.word, word);
+    say(rx.sub, sub);
+    if (rx.r.state == RX_DONE) lv_label_set_text_fmt(rx.num, "%d", rx.r.ms), lv_obj_remove_flag(rx.num, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(rx.num, LV_OBJ_FLAG_HIDDEN);
+    rx.shown = rx.r.state;
+}
+
+static void rx_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    react_tick(&rx.r, lv_tick_get());
+    if (rx.r.state != rx.shown) rx_paint();
+}
+
+static void rx_tap(lv_event_t *e)
+{
+    (void)e;
+    uint32_t now = lv_tick_get();
+    react_tap(&rx.r, now, now * 2654435761u >> 8);
+    rx_paint();
+}
+
+static void rx_open(lv_obj_t *scr)
+{
+    int best = rx.r.best;
+    memset(&rx, 0, sizeof rx);
+    rx.r.best = best;
+    rx.bg = lv_obj_create(scr);
+    lv_obj_remove_style_all(rx.bg);
+    lv_obj_set_size(rx.bg, SCR, SCR);
+    lv_obj_set_style_bg_opa(rx.bg, LV_OPA_COVER, 0);
+    lv_obj_add_flag(rx.bg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(rx.bg, rx_tap, LV_EVENT_PRESSED, NULL);
+    rx.word = th_text_at(scr, th->body, 0xFFFFFF, "", -1, 200);
+    rx.num = th_text_at(scr, th->digits, 0xFFFFFF, "", -1, 150);
+    rx.sub = th_text_at(scr, th->small, 0xFFFFFF, "", -1, 290);
+    rx.shown = -1;
+    rx_paint();
+    rx.timer = lv_timer_create(rx_tick, 16, NULL);
+}
+
+static void rx_close(void)
+{
+    lv_timer_delete(rx.timer);
+    if (rx.r.best) pip_action(PIP_ACT_PLAY);
+}
+
+/* ---- Змейка: tap the left or the right half to turn ---- */
+static struct {
+    lv_obj_t *cell[SNAKE_CELLS], *score, *hint;
+    lv_timer_t *timer;
+    snake_t g;
+    uint8_t shown[SNAKE_CELLS];
+    int best, pend; /* pend: a turn waiting for the next step (-1 left, 1 right): two quick taps cannot turn him back on himself */
+} sk;
+
+static void sk_paint(void)
+{
+    uint8_t want[SNAKE_CELLS];
+    memset(want, 0, sizeof want);
+    for (int i = 0; i < sk.g.len; i++) want[sk.g.y[i] * SNAKE_W + sk.g.x[i]] = i ? 1 : 2;
+    if (sk.g.alive) want[sk.g.fy * SNAKE_W + sk.g.fx] = 3;
+    for (int i = 0; i < SNAKE_CELLS; i++) {
+        if (want[i] == sk.shown[i]) continue;
+        sk.shown[i] = want[i];
+        uint32_t c = want[i] == 3 ? 0xFF453A : want[i] == 2 ? th->text : want[i] == 1 ? th->accent : th->faint;
+        lv_obj_set_style_bg_color(sk.cell[i], lv_color_hex(c), 0);
+        lv_obj_set_style_bg_opa(sk.cell[i], want[i] ? LV_OPA_COVER : LV_OPA_50, 0);
+    }
+    char t[48];
+    snprintf(t, sizeof t, "счёт %d  рекорд %d", sk.g.score, sk.best);
+    say(sk.score, t);
+}
+
+static void sk_new(void)
+{
+    snake_new(&sk.g, lv_tick_get() * 2654435761u + 1);
+    sk.pend = 0;
+    memset(sk.shown, 0xFF, sizeof sk.shown); /* repaint everything */
+    lv_timer_set_period(sk.timer, 260);
+    say(sk.hint, "тап слева или справа: поворот");
+    sk_paint();
+}
+
+static void sk_tick(lv_timer_t *timer)
+{
+    if (!sk.g.alive) return;
+    if (sk.pend) snake_turn(&sk.g, sk.pend > 0), sk.pend = 0;
+    int r = snake_step(&sk.g);
+    if (r < 0 || !sk.g.alive) {
+        if (sk.g.score > sk.best) sk.best = sk.g.score;
+        say(sk.hint, sk.g.len >= SNAKE_CELLS ? "победа! тап: ещё" : "конец. тап: ещё раз");
+    } else if (r == 1) lv_timer_set_period(timer, 260 - (sk.g.score < 12 ? sk.g.score : 12) * 12); /* faster as he grows */
+    sk_paint();
+}
+
+static void sk_tap(lv_event_t *e)
+{
+    if (!sk.g.alive) { sk_new(); return; }
+    sk.pend = (int)(intptr_t)lv_event_get_user_data(e); /* -1 left, 1 right */
+}
+
+static bool sk_button(int id)
+{
+    if (id != PIP_BTN_PWR) return false;
+    sk_new(); /* the top key: a new game */
+    return true;
+}
+
+static void sk_open(lv_obj_t *scr)
+{
+    int best = sk.best;
+    memset(&sk, 0, sizeof sk);
+    sk.best = best;
+    const int size = 26, pitch = 28, x0 = (SCR - (SNAKE_W * pitch - 2)) / 2, y0 = 100;
+    for (int i = 0; i < SNAKE_CELLS; i++) {
+        lv_obj_t *c = sk.cell[i] = lv_obj_create(scr);
+        lv_obj_remove_style_all(c);
+        lv_obj_set_size(c, size, size);
+        lv_obj_set_pos(c, x0 + (i % SNAKE_W) * pitch, y0 + (i / SNAKE_W) * pitch);
+        lv_obj_set_style_radius(c, 6, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(th->faint), 0);
+        lv_obj_set_style_bg_opa(c, LV_OPA_50, 0);
+    }
+    memset(sk.shown, 0, sizeof sk.shown);
+    sk.score = th_text_at(scr, th->small, th->text, "", -1, 64);
+    sk.hint = th_text_at(scr, th->small, th->dim, "тап: старт", -1, 392);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *z = lv_obj_create(scr);
+        lv_obj_remove_style_all(z);
+        lv_obj_set_size(z, SCR / 2, SCR);
+        lv_obj_set_pos(z, i * (SCR / 2), 0);
+        lv_obj_add_flag(z, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(z, sk_tap, LV_EVENT_PRESSED, (void *)(intptr_t)(i ? 1 : -1));
+    }
+    sk.timer = lv_timer_create(sk_tick, 260, NULL);
+    sk_paint();
+}
+
+static void sk_close(void)
+{
+    lv_timer_delete(sk.timer);
+    if (sk.best > 0) pip_action(PIP_ACT_PLAY);
 }
 
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
@@ -2593,10 +2920,6 @@ const app_t apps[] = {
     {.id = "style", .name = "Стиль", .icon = ICON_THEME, .color = 0x3CD3FE, .open = style_open, .button = style_button},
     {.id = "notify", .name = "Уведомления", .icon = ICON_BELL, .color = 0xFF375F, .open = phone_notify_open, .close = phone_notify_close,
      .button = phone_notify_button, .vertical = true},
-    {.id = "music", .name = "Музыка", .icon = ICON_MUSIC, .color = 0xFF375F, .open = phone_music_open, .close = phone_music_close,
-     .button = phone_music_button, .vertical = true},
-    {.id = "camera", .name = "Камера", .icon = ICON_CAMERA, .color = 0x30D158, .open = phone_camera_open, .close = phone_camera_close,
-     .button = phone_camera_button, .awake = true},
     {.id = "bt", .name = "Bluetooth", .icon = ICON_BT, .color = 0x0A84FF, .open = phone_bt_open, .close = phone_bt_close},
     {.id = "remote", .name = "Пульт", .icon = ICON_REMOTE, .color = 0x5E5CE6, .open = phone_remote_open, .close = phone_remote_close,
      .button = phone_remote_button,
@@ -2613,8 +2936,13 @@ const app_t apps[] = {
      .group = "games"},
     {.id = "maze", .name = "Лабиринт", .icon = ICON_MAZE, .open = mz_open, .close = mz_close, .imu = mz_imu, .button = mz_button,
      .group = "games"},
+    {.id = "simon", .name = "Память", .icon = ICON_SIMON, .open = sm_open, .close = sm_close, .group = "games", .awake = true},
+    {.id = "react", .name = "Реакция", .icon = ICON_REACT, .open = rx_open, .close = rx_close, .group = "games", .awake = true},
+    {.id = "snake", .name = "Змейка", .icon = ICON_SNAKE, .open = sk_open, .close = sk_close, .button = sk_button, .group = "games", .awake = true},
 };
+#define GAME_COUNT 9 /* the grouped games above: shell.c lists them under "Игры" and keeps them out of the menu */
+_Static_assert(sizeof apps / sizeof apps[0] <= APP_MAX, "the shell's tables (APP_MAX) are too small for this many apps");
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 6; /* the games above are not in the menu */
+const int app_count = app_total - GAME_COUNT; /* the games above are not in the menu */
 
 void apps_init(void) { lv_timer_create(timer_watch, 250, NULL); }

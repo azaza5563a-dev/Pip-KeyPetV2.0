@@ -42,7 +42,7 @@ def check(name, cond, info):
 ok = True
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
-for name, what in (("calc_test", "calculator arithmetic"), ("time_test", "setting the clock by hand"), ("gal_test", "gallery codecs and layout")):
+for name, what in (("calc_test", "calculator arithmetic"), ("time_test", "setting the clock by hand"), ("gal_test", "gallery codecs and layout"), ("games_test", "the rules of the new games")):
     r = subprocess.run([os.path.join(os.path.dirname(sim), name)], capture_output=True, text=True)
     ok &= check(f"{what} ({name})", r.returncode == 0, r.stderr.strip())
 imgs = {n: run(e, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
@@ -53,7 +53,7 @@ ok &= check("stays inside the screen", all(e[2] < 231 for e in (left, right, up)
 
 # eye styles (ui/eyestyle.h): each one draws eyes inside the screen, the setting reaches the status, and none is the classic look
 base_img, _ = run("0:I0", 1.0, "eyes0")
-for i in range(8):
+for i in range(14):
     img, st = run(f"0:I{i}", 1.0, f"eyes{i}")
     e = eyes(img)
     ok &= check(f"eye style {i}: drawn inside the screen", st["eyes"] == str(i) and 0 < e[2] < 231, (st.get("eyes"), e))
@@ -81,10 +81,26 @@ g2, _ = run("0.1:ogallery 0.4:d120,233 0.45:u", 0.9, "gal2")
 ok &= check("Галерея: a tap on the left half shows the one before", list(g2.getdata()) != list(g0.getdata()), "")
 a1, _ = run("0.1:ogallery 0.4:d350,233 1.0:u", 1.4, "gal_ask")
 ok &= check("Галерея: a long press asks before deleting", list(a1.getdata()) != list(g0.getdata()), "")
+z1, _ = run("0.1:ogallery 0.4:d233,233 0.45:u", 0.9, "gal_z1")
+ok &= check("Галерея: a tap in the middle zooms in", list(z1.getdata()) != list(g0.getdata()), "")
+z3, _ = run("0.1:ogallery 0.3:d233,233 0.35:u 0.5:d233,233 0.55:u 0.7:d233,233 0.75:u", 1.1, "gal_z3")
+ok &= check("Галерея: three taps in the middle come back to the whole photo", list(z3.getdata()) == list(g0.getdata()), "")
+zp, _ = run("0.1:ogallery 0.3:d233,233 0.35:u 0.5:d300,233 0.55:m260,233 0.6:m200,233 0.65:u", 1.0, "gal_zp")
+ok &= check("Галерея: a drag moves the zoomed photo", list(zp.getdata()) != list(z1.getdata()), "")
+zs, _ = run("0.1:ogallery 0.3:d233,233 0.35:u 0.5:d350,233 0.55:u", 0.9, "gal_zs")
+ok &= check("Галерея: zoomed, the side taps do not change the photo", list(zs.getdata()) == list(z1.getdata()), "")
+zt, _ = run("0.1:ogallery 0.3:d233,233 0.35:u 0.5:P", 0.9, "gal_zt")
+ok &= check("Галерея: the top key leaves the zoom", list(zt.getdata()) == list(g0.getdata()), "")
 _, st = run("0.1:ogallery 0.4:d350,233 1.0:u 1.3:d168,252 1.35:u", 1.8, "gal_del")
 ok &= check("Галерея: delete removes the photo", st["photos"] == "3", st.get("photos"))
 _, st = run("0.1:ogallery 0.4:d350,233 1.0:u 1.3:d298,252 1.35:u", 1.8, "gal_keep")
 ok &= check("Галерея: cancel keeps the photo", st["photos"] == "4", st.get("photos"))
+
+# the new games: a tap starts each of them and changes the picture
+for a, tap in (("simon", "d170,184"), ("react", "d233,233"), ("snake", "d350,233")):
+    p0, _ = run(f"0.1:o{a}", 0.6, f"g0_{a}")
+    p1, _ = run(f"0.1:o{a} 0.3:{tap} 0.35:u", 0.7, f"g1_{a}")
+    ok &= check(f"{a}: a tap starts the game", list(p0.getdata()) != list(p1.getdata()), "")
 
 # tilt the right side down: accelerometer x goes negative, eyes slide right
 still, _ = run("0:a0,1,0", 1.5, "still")
@@ -298,7 +314,7 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "qr"), st)
-app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote", "calc", "settime", "gallery"]
+app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "remote", "calc", "settime", "gallery", "simon", "react", "snake"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())
@@ -346,7 +362,7 @@ ok &= check("stopwatch at zero: bottom button leaves -> menu", st["screen"] == "
 _, st = run("0.1:H3 0.2:otimer 0.4:d243,40 0.45:m240,40 0.5:u 0.8:P", 63.5)
 ok &= check("Диагностика timer: ring set to 1 min, top button starts, it rings", st["screen"] == "pip" and st["reaction"] == "time's", st)
 
-# the iPhone (a fake one): pairing, the banner, calls, music and the camera send the right commands back
+# the iPhone (a fake one): pairing, the banner and calls send the right commands back
 _, st = run("0.1:H3 0.2:L1", 0.6)
 ok &= check("phone: pairing shows the code on top", st["screen"] == "pair", st)
 _, st = run("0.1:H3 0.2:L1 0.5:P", 0.9)
@@ -363,16 +379,6 @@ _, st = run("0.1:H3 0.2:L2 0.4:C1", 0.8)
 ok &= check("phone: an incoming call takes the screen", st["screen"] == "call", st)
 _, st = run("0.1:H3 0.2:L2 0.4:C1 0.7:B", 1.0)
 ok &= check("phone: bottom button declines the call", st["phone"] == "call_decline" and st["screen"] == "pip", st)
-_, st = run("0.1:H3 0.2:L2 0.3:M1 0.4:omusic 0.8:P", 1.1)
-ok &= check("phone: music, top button -> play_pause", st["phone"] == "play_pause" and st["screen"] == "music", st)
-_, st = run("0.1:H3 0.2:L2 0.3:M1 0.4:omusic 0.8:d330,240 0.83:m230,240 0.86:m120,240 0.9:u", 1.2)
-ok &= check("phone: music, swipe left -> next track", st["phone"] == "next", st)
-_, st = run("0.1:H3 0.2:L2 0.3:M1 0.4:omusic 0.8:d233,200 0.9:m233,240 1.0:m233,280 1.1:m233,320 1.2:u", 1.5)
-ok &= check("phone: music, drag down turns the volume down and stays in the app", st["phone"] == "vol_down" and st["screen"] == "music", st)
-_, st = run("0.1:H3 0.2:L2 0.4:ocamera 0.8:P", 4.2)
-ok &= check("phone: camera, top button, 3 s countdown -> one shot", st["shots"] == "1" and st["screen"] == "camera", st)
-_, st = run("0.1:H3 0.2:L2 0.4:ocamera 0.8:P 1.5:B", 4.2)
-ok &= check("phone: camera, bottom button cancels the countdown", st["shots"] == "0", st)
 # the slide remote: a computer pairs like the phone does, the buttons turn slides, a held finger aims the pointer
 _, st = run("0.1:H1 0.3:oremote", 0.8)
 ok &= check("remote without a computer: shows how to pair, the computer gets nothing", st["screen"] == "remote" and st["host"] == "off", st)
@@ -417,32 +423,13 @@ _, st = run("0.1:H1 0.1:X2 0.3:oremote 0.6:d233,233 0.65:u 0.75:d233,233 1.1:g0,
 ok &= check("remote: the finger lifted ends the drag (the button let go)", (st["drags"], st["held"]) == ("1", "0"), st)
 _, st = run("0.1:H1 0.1:X2 0.3:oremote 0.6:d233,150 0.65:m233,250 0.7:m233,350 0.75:u", 1.4)
 ok &= check("remote: swipe down leaves the app", st["screen"] != "remote", st)
-# the music app on a computer: the same gestures as media keys; with the phone here too a tap picks which one
-_, st = run("0.1:H1 0.1:X2 0.3:omusic 0.6:P", 1.0)
-ok &= check("music on a computer: top button -> play/pause media key", st["media"] == "play_pause" and st["screen"] == "music", st)
-_, st = run("0.1:H1 0.1:X2 0.3:omusic 0.6:d330,240 0.63:m230,240 0.66:m120,240 0.7:u", 1.2)
-ok &= check("music on a computer: swipe left -> next track key", st["media"] == "track_next", st)
-_, st = run("0.1:H1 0.1:X2 0.3:omusic 0.6:d233,200 0.7:m233,240 0.8:m233,280 0.9:m233,320 1.0:u", 1.5)
-ok &= check("music on a computer: drag down -> volume down key, stays in the app", st["media"] == "vol_down" and st["screen"] == "music", st)
-_, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:P", 1.0)
-ok &= check("music with the phone and a computer: the computer by default", st["media"] == "play_pause" and st["phone"] == "-", st)
-_, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d233,233 0.65:u 1.0:P", 1.4)
-ok &= check("music with both: a tap -> the iPhone gets the next press", st["phone"] == "play_pause" and st["media"] == "-", st)
-_, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:d233,233 0.65:u 1.0:d233,233 1.05:u 1.5:P", 1.9)
-ok &= check("music with both: a second tap -> back to the computer", st["media"] == "play_pause" and st["phone"] == "-", st)
-_, st = run("0.1:H1 0.1:X2 0.15:L2 0.2:M1 0.3:omusic 0.6:X0 0.9:P", 1.3)
-ok &= check("music: the computer leaves -> the iPhone's music again", st["phone"] == "play_pause" and st["screen"] == "music", st)
-for t in range(7):
-    img, st = run(f"0.1:H{t} 0.1:X2 0.3:omusic", 0.8, "th")
-    lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
-    ok &= check(f"theme {t}: music on a computer draws", st["screen"] == "music" and lit > 20, (st["screen"], lit))
 for t in range(7):
     img, st = run(f"0.1:H{t} 0.1:X2 0.3:oremote", 0.8, "th")
     lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
     ok &= check(f"theme {t}: the remote draws its pad with a computer on", st["screen"] == "remote" and lit > 20, (st["screen"], lit))
 for t in (0, 2):
     bad = []
-    for a in ("notify", "music", "camera"):
+    for a in ("notify",):
         img, st = run(f"0.1:H{t} 0.15:L2 0.25:M1 0.3:o{a} 0.5:N", 0.9, "th")  # in the list app a new one lands in the list
         lit = sum(1 for y in range(0, 466, 6) for x in range(0, 466, 6) if abs(img.getpixel((x, y)) - img.getpixel((233, 8))) > 40)
         if st["screen"] != (a if a == "notify" else "banner") or lit < 20: bad.append((a, st["screen"], lit))

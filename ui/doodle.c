@@ -189,6 +189,20 @@ static float glyph(int icon, float x, float y)
             for (int c = 0; c < 3; c++) keys = fminf(keys, box(x - (c - 1) * 15.0f, y - (r - 1) * 15.0f + 12, 4.5f, 4.5f, 2));
         return fmaxf(body, -fminf(screen, keys));
     }
+    case ICON_SIMON: { /* four pads in a square */
+        float d = 1e9f;
+        for (int r = 0; r < 2; r++)
+            for (int c = 0; c < 2; c++) d = fminf(d, box(x - (c ? 14.0f : -14.0f), y - (r ? 14.0f : -14.0f), 12, 12, 4));
+        return d;
+    }
+    case ICON_REACT: { /* a lightning bolt */
+        return fminf(segment(x, y, 9, -31, -11, 3, 4.5f), fminf(segment(x, y, -11, 3, 7, 3, 4.5f), segment(x, y, 7, 3, -9, 31, 4.5f)));
+    }
+    case ICON_SNAKE: { /* a zigzag with a head */
+        float d = fminf(fminf(segment(x, y, -24, -24, 22, -24, 5), segment(x, y, 22, -24, 22, 0, 5)),
+                        fminf(segment(x, y, 22, 0, -22, 0, 5), segment(x, y, -22, 0, -22, 24, 5)));
+        return fminf(d, fminf(segment(x, y, -22, 24, 18, 24, 5), hypotf(x - 26, y - 24) - 8));
+    }
     case ICON_GALLERY: { /* a picture frame: a sun and two hills inside */
         float frame = fabsf(box(x, y, 38, 30, 7)) - 4.0f;
         float sun = hypotf(x + 16, y + 10) - 6.5f;

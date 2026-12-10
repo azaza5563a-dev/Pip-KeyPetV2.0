@@ -16,7 +16,7 @@
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  Y              next menu style (honeycomb, carousel, list)
                  H<n>           theme: 0 Тишина, 1 Приборка, 2 Apple, 3 Диагностика
-                 I<n>           eye style (ui/eyestyle.h): 0 classic, 1 anime, 2 cat, 3 goat, 4 hearts, 5 hypno, 6 robot, 7 beads
+                 I<n>           eye style (ui/eyestyle.h): 0 classic, 1 anime, 2 cat, 3 goat, 4 hearts, 5 hypno, 6 robot, 7 beads, 8 rainbow, 9 emerald, 10 ice, 11 gold, 12 negative, 13 galaxy
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
                  L<0|1|2> N C<0|1> M<0|1>  the fake iPhone: link off/pairing/on, a notification, a call, music

@@ -86,11 +86,20 @@ time (`ts_step`) and hands the result to the host with `shell_clock_set(utc, tz)
 with the debug command `time <unix utc s> <tz min>` and reads `utc`/`tz` from `@C`; it sets the time itself when the board's is before 2025.
 pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
 
+**New games** (Память, Реакция, Змейка): the rules are in header-only `ui/minigames.h` (`sim/games_test.c`), the screens in `ui/apps.c`. The games are the LAST
+`GAME_COUNT` rows of `apps[]` (every one has `.group = "games"`); adding one means a row at the end AND `GAME_COUNT` + 1. The shell's tables are `APP_MAX` (32) wide.
+Snake is steered by taps on the left/right half (relative turns, one queued per step), not by tilt.
+
+**Музыка and Камера** were taken out of the menu (the owner never used them): their rows are gone from `apps[]` in ui/apps.c, so the linker's gc-sections drops
+`phone_music_*` and `phone_camera_*` from the image. The code stays in ui/phone.c, and the AMS client and the HID media/shutter keys stay in ble.c, unreferenced from
+the UI; to bring an app back, put its row back (`.open = phone_music_open`, `.close`, `.button`, `.vertical = true` for music; `phone_camera_*`, `.awake = true`
+for the camera) and the `omusic`/`ocamera` tests from git history.
+
 **Галерея** (`ui/gallery.h`, `ui/galcodec.h`, `firmware/main/gallery.c`, the app in `ui/apps.c`, the panel's «Галерея» tab): photos live in the `storage`
 partition from 1 MB on (the mood history has the first 24 KB, the battery log 64..80 KB), 52 slots of 448 KB: a 4 KB header sector written LAST (and only after the
 upload's CRC-32 matched), then 466 x 466 RGB565. They go in over the cable (360-byte pieces, 4 in flight) or the Bluetooth debug link (96-byte pieces, 10 in flight: a BLE line is at most 159 characters, the queue holds 16, ble.c asks for a 7.5..15 ms interval when the panel connects): debug link `pic b <slot>` (erase), `pic w <slot> <hex offset> <base64 360 bytes>`,
 `pic e <slot> <hex crc32>`, `pic d <slot>`, `pics` -> `@G {max,used,busy}`, answers `@P ...`. Deliberately NO command reads a photo back (the owner wanted
-upload and delete only). A delete erases the header at once and the pixels in a background task. The app, the sim stand-in (`sim/gallery_sim.c`) and the web
+upload and delete only). A delete erases the header at once and the pixels in a background task. The app is three touch zones (left third / middle / right third): the middle zooms 1x-2x-3x with `gal_view_render` (nearest neighbour, into the buffer the image widget always points at, so LVGL's image cache never sees the pointer change), a drag pans a zoomed photo, and a drag is not a tap (`gal.drag`). The app, the sim stand-in (`sim/gallery_sim.c`) and the web
 simulator share `gallery_count/slot/load/delete`; `sim/gal_test.c` checks the base64/CRC codecs. The menu now holds 24 app slots: the arrays in shell.c are `[24]`, full.
 
 **Themes**: `themes[]` in `ui/theme.c`, new ones go at the END of the enum (the index is stored in NVS and sent by the panel). Янтарь and Мята are colour

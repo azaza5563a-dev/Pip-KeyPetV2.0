@@ -766,7 +766,7 @@ static void update(float dt)
 
     /* the white of the eye (the mood's tint) and the pupil's look come from the chosen eye style; style 0 is the original */
     eyestyle_apply(eye_style, &s.face, (uint8_t)(fminf(fmaxf(s.tint[0].x, 0), 1) * 255),
-                   (uint8_t)(fminf(fmaxf(s.tint[1].x, 0), 1) * 255), (uint8_t)(fminf(fmaxf(s.tint[2].x, 0), 1) * 255));
+                   (uint8_t)(fminf(fmaxf(s.tint[1].x, 0), 1) * 255), (uint8_t)(fminf(fmaxf(s.tint[2].x, 0), 1) * 255), lv_tick_get());
     s.face.blush = fmaxf(s.blush.x, 0);
     /* the screen is dark: no rain, no bobbing "?" - they would keep LVGL drawing for nobody */
     effects(s.dark ? FX_NONE : m->fx, dt);

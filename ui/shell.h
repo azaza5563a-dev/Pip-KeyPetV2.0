@@ -34,6 +34,7 @@ typedef struct {
     const char *group;                                    /* NULL: in the menu; else the id of the app that lists it (back goes there) */
 } app_t;
 
+#define APP_MAX 32 /* the most apps (menu + games) the shell's tables hold */
 extern const app_t apps[];
 extern const int app_count; /* the menu's: the first ones; the grouped ones follow up to app_total */
 extern const int app_total;
