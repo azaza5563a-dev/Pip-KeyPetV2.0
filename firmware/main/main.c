@@ -72,6 +72,20 @@ static void theme_load(void)
 }
 
 /* the eye style picked on the panel, kept across restarts (like the theme) */
+static eye_opts_t opts_saved; /* the owner's touches on the eyes (colours, sizes, catchlights), kept like the style */
+static bool opts_same(const eye_opts_t *a, const eye_opts_t *b)
+{
+    return a->eye_rgb == b->eye_rgb && a->pupil_rgb == b->pupil_rgb && a->pupil_pct == b->pupil_pct && a->size_pct == b->size_pct && a->glint == b->glint;
+}
+static void opts_load(void)
+{
+    nvs_handle_t h;
+    eye_opts_t o = {0};
+    size_t n = sizeof o;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_blob(h, "eyeopt", &o, &n) == ESP_OK && n == sizeof o) pip_eye_opts(&o), opts_saved = o;
+    nvs_close(h);
+}
 static int eyes_saved = -1;
 static void eyes_load(void)
 {
@@ -167,6 +181,17 @@ static void theme_keep(void)
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
     if (nvs_set_i8(h, "theme", (int8_t)v) == ESP_OK) nvs_commit(h), theme_saved = v;
+    nvs_close(h);
+}
+
+static void opts_keep(void)
+{
+    eye_opts_t o;
+    pip_eye_opts_get(&o);
+    if (opts_same(&o, &opts_saved)) return;
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, "eyeopt", &o, sizeof o) == ESP_OK) nvs_commit(h), opts_saved = o;
     nvs_close(h);
 }
 
@@ -459,6 +484,7 @@ static void sensors_task(void *arg)
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         theme_keep();
         eyes_keep();
+        opts_keep();
         tz_keep();
         if (clock_dirty && esp_timer_get_time() - clock_dirty > 3000000) clock_dirty = 0, pet_save();
         pip_info_t in;
@@ -887,6 +913,7 @@ void app_main(void)
     lv_rand_set_seed(esp_random());
     theme_load(); /* before the UI is built in it */
     eyes_load();
+    opts_load();
     tz_load();
     privacy_load();
     settings_load();

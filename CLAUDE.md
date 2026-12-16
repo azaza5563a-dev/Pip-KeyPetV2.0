@@ -86,6 +86,13 @@ time (`ts_step`) and hands the result to the host with `shell_clock_set(utc, tz)
 with the debug command `time <unix utc s> <tz min>` and reads `utc`/`tz` from `@C`; it sets the time itself when the board's is before 2025.
 pipsim: the app changes the run's clock, the status ends with `utc=… tz=…`.
 
+**Eye effects** (`face_fx_t` in face.h, `fx_*` in face.c, `ui/fxlut.h` made by `tools/gen_fxlut.py`): the faces that are not an ellipsoid with a pupil (a spiral line, a star, a sparkle, drips,
+a glitch) are stamped over the finished eyes by `fx_paint`, after all the rows. `fx_extend` widens the box a frame paints and clears, so a drip below the eye or a sparkle beside it is wiped by the
+next frame (sim/face_test.c checks that nothing is left behind when the style changes). A style that has an effect for a pupil sets `.hide` (the pupil is drawn in the eye's own colour, so its size
+still tells the effect how big to be). Spirals are effects, NOT the renderer's `spiral` field: the per-pixel spiral pupil cost 2-4x a plain eye, the effect costs about the same as one.
+The owner's own touches (`eye_opts_t`, ui/eyeopts.h: eye and pupil colour, pupil and eye size, catchlights) sit on top of any style: debug command `eyeopt <rrggbb|-> <rrggbb|-> <pupil %> <size %> <glint>`,
+`@C` fields eyec/pupc/pups/eyesz/glint, NVS blob `eyeopt` (main.c opts_keep), the panel's «Лицо: тонкая настройка» card. All zero = the style as it is.
+
 **New games** (Память, Реакция, Змейка): the rules are in header-only `ui/minigames.h` (`sim/games_test.c`), the screens in `ui/apps.c`. The games are the LAST
 `GAME_COUNT` rows of `apps[]` (every one has `.group = "games"`); adding one means a row at the end AND `GAME_COUNT` + 1. The shell's tables are `APP_MAX` (32) wide.
 Snake is steered by taps on the left/right half (relative turns, one queued per step), not by tilt.

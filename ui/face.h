@@ -25,6 +25,15 @@ typedef struct {
 
 typedef struct { int x1, y1, x2, y2; } face_rect_t; /* inclusive; empty when x2 < x1 */
 
+/* Effects drawn over the finished eyes, for shapes the ellipsoid cannot make (see fx_paint in face.c). They are stamped
+   after the rows are done, only on the eye's own pixels unless said otherwise, and the box a frame clears covers them. */
+enum { FX_NONE, FX_SPIRAL, FX_STAR4, FX_STAR5, FX_SHINE, FX_DRIP, FX_GLITCH };
+typedef struct {
+    uint8_t kind;
+    uint16_t color; /* the effect's ink, RGB565 as the host would draw it (not swapped) */
+    uint32_t ms;    /* a running clock: spirals turn, drips fall, glitches jump */
+} face_fx_t;
+
 typedef struct {
     eye_t eye[2];
     uint16_t color, pupil_color, heart_color; /* RGB565 */
@@ -33,6 +42,7 @@ typedef struct {
     uint16_t blush_color, vein_color, water_color;
     uint8_t swapped;             /* buf holds byte-swapped RGB565 (the panel's order); colours above stay plain */
     face_rect_t drawn[4];        /* render state: boxes painted last frame (eyes, cheeks) */
+    face_fx_t fx;
 } face_t;
 
 /* Clears last frame's eyes and paints the new ones into a w*h RGB565 buffer on black.

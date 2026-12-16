@@ -216,7 +216,7 @@ details p{margin:8px 0 0}
           <div><label for="theme">Оформление</label>
             <select id="theme"><option value="1">Приборка — строгое, с оранжевым</option><option value="3">Диагностика — ретро-терминал</option><option value="4">Янтарь — как Приборка, но янтарный</option><option value="5">Мята — как Приборка, но мятный</option><option value="6">Фосфор — ретро-терминал, зелёный</option></select></div>
           <div><label for="eyes">Глаза</label>
-            <select id="eyes"><option value="0">Классика — белые с тёмным зрачком</option><option value="1">Аниме — большие синие, с бликами</option><option value="2">Кот — жёлтые, зрачок-щель</option><option value="3">Коза — янтарные, зрачок-прямоугольник</option><option value="4">Сердечки — зрачки-сердца</option><option value="5">Гипноз — вращающаяся спираль</option><option value="6">Робот — голубые, квадратный зрачок</option><option value="7">Бусинки — тёмные, блестящие</option><option value="8">Радуга — радужка плавно меняет цвет</option><option value="9">Изумруд — большие зелёные, с бликами</option><option value="10">Лёд — бледно-голубые, маленький зрачок</option><option value="11">Золото — золотые, круглый зрачок</option><option value="12">Негатив — тёмные, белый зрачок</option><option value="13">Галактика — тёмные, спираль переливается</option></select>
+            <select id="eyes"><option value="0">Классика — белые с тёмным зрачком</option><option value="1">Аниме — большие синие, с бликами</option><option value="2">Кот — жёлтые, зрачок-щель</option><option value="3">Коза — янтарные, зрачок-прямоугольник</option><option value="4">Сердечки — зрачки-сердца</option><option value="5">Гипноз — вращающаяся спираль</option><option value="6">Робот — голубые, квадратный зрачок</option><option value="7">Бусинки — тёмные, блестящие</option><option value="8">Радуга — радужка плавно меняет цвет</option><option value="9">Изумруд — большие зелёные, с бликами</option><option value="10">Лёд — бледно-голубые, маленький зрачок</option><option value="11">Золото — золотые, круглый зрачок</option><option value="12">Негатив — тёмные, белый зрачок</option><option value="13">Галактика — тёмные, спираль переливается</option><option value="14">Злые — белые, всегда сердитые брови</option><option value="15">Спираль — белая линия на чёрном</option><option value="16">Искра — белые, чёрная четырёхлучевая звезда</option><option value="17">Блеск — розовые, искорки</option><option value="18">Таяние — белые, стекают капли</option><option value="19">Звезда — белые, чёрная звезда</option><option value="20">Глитч — белые, сбои картинки</option></select>
             <p class="muted" id="eyesNote"></p></div>
         </div>
 
@@ -225,6 +225,21 @@ details p{margin:8px 0 0}
           <p class="muted" id="clockNow">На брелоке: —</p>
           <div class="row"><button class="main" id="syncTime">Поставить время с этого устройства</button><span class="saved" id="savedTime">Готово</span></div>
           <p class="muted">У брелока нет батарейки для часов: после полной разрядки или выключения время сбивается (показывает 1970 год). Здесь оно ставится по часам и часовому поясу этого устройства; если на брелоке время не задано, панель поставит его сама при подключении. Руками то же самое делается на брелоке: приложение «Время» в меню (поле выбирается касанием или верхней кнопкой, «-» и «+» меняют).</p>
+        </div>
+
+        <div class="card">
+          <h3>Лицо: тонкая настройка</h3>
+          <p class="muted" id="eyeOptNote">Поверх выбранного вида глаз. «По стилю» значит так, как задумано у самого вида.</p>
+          <div class="row"><label><input type="checkbox" id="eyeAuto" checked> Цвет глаз по стилю</label> <input type="color" id="eyeCol" value="#ffffff"></div>
+          <div class="row"><label><input type="checkbox" id="pupAuto" checked> Цвет зрачка по стилю</label> <input type="color" id="pupCol" value="#181818"></div>
+          <p class="muted">Цвет зрачка красит и то, что его заменяет: звезду, искру, спираль.</p>
+          <label for="pupSz">Размер зрачка <b id="pupSzV">100%</b></label>
+          <input type="range" id="pupSz" min="50" max="150" value="100">
+          <label for="eyeSz">Размер глаз <b id="eyeSzV">100%</b></label>
+          <input type="range" id="eyeSz" min="70" max="120" value="100">
+          <label for="glintSel">Блики</label>
+          <select id="glintSel"><option value="0">как у вида</option><option value="1">всегда</option><option value="2">без бликов</option></select>
+          <div class="row"><button id="eyeReset">Сбросить настройки лица</button></div>
         </div>
 
         <div class="card">
@@ -449,6 +464,7 @@ function fill() {
   for (const [f] of FEATS) $('f' + f).checked = !!cfg.feat[f];
   $('ver').textContent = cfg.ver || '—';
   showClock();
+  showEyeOpt();
   if (galLink() && !galAsked) { galAsked = true; galRefresh(); }
   if (cfg.utc !== undefined && cfg.utc < 1735689600 && !autoSynced) { autoSynced = true; syncTime(); }
   $('needlink').textContent = 'Изменения сохраняются в самом брелоке сразу.';
@@ -561,6 +577,27 @@ async function galUpload(files) {
   } catch (e) { galState('Не получилось: ' + e.message + (done ? ` (загружено до этого: ${done})` : '')); }
   galWorking = false; $('galFiles').value = ''; await galRefresh();
 }
+/* ===== Лицо: тонкая настройка (цвета, размеры, блики поверх вида глаз) ===== */
+let eyeOptTimer = 0, eyeOptBusy = 0;
+function sendEyeOpt() {
+  eyeOptBusy = Date.now() + 900;
+  $('pupSzV').textContent = $('pupSz').value + '%'; $('eyeSzV').textContent = $('eyeSz').value + '%';
+  clearTimeout(eyeOptTimer);
+  eyeOptTimer = setTimeout(() => {
+    const hex = id => $(id).value.slice(1);
+    send(`eyeopt ${$('eyeAuto').checked ? '-' : hex('eyeCol')} ${$('pupAuto').checked ? '-' : hex('pupCol')} ${$('pupSz').value} ${$('eyeSz').value} ${$('glintSel').value}`);
+  }, 120);
+}
+function showEyeOpt() {
+  const old = cfg.eyec === undefined;
+  for (const id of ['eyeAuto', 'eyeCol', 'pupAuto', 'pupCol', 'pupSz', 'eyeSz', 'glintSel', 'eyeReset']) $(id).disabled = old;
+  $('eyeOptNote').textContent = old ? 'Нужна свежая прошивка: обновите брелок на вкладке «Прошить».' : 'Поверх выбранного вида глаз. «По стилю» значит так, как задумано у самого вида.';
+  if (old || Date.now() < eyeOptBusy) return; /* not while a slider is being dragged */
+  $('eyeAuto').checked = !cfg.eyec; if (cfg.eyec) $('eyeCol').value = '#' + cfg.eyec;
+  $('pupAuto').checked = !cfg.pupc; if (cfg.pupc) $('pupCol').value = '#' + cfg.pupc;
+  $('pupSz').value = cfg.pups; $('eyeSz').value = cfg.eyesz; $('glintSel').value = cfg.glint;
+  $('pupSzV').textContent = cfg.pups + '%'; $('eyeSzV').textContent = cfg.eyesz + '%';
+}
 const flashSaved = id => { $(id).classList.add('show'); setTimeout(() => $(id).classList.remove('show'), 1500); };
 $('saveName').onclick = () => { send(`name ${clean($('first').value)}|${clean($('last').value)}|${clean($('org').value)}`); flashSaved('savedName'); };
 $('saveLinks').onclick = async () => {
@@ -572,6 +609,8 @@ $('bright').onchange = e => send('bright ' + e.target.value);
 $('eco').onchange = e => send('eco ' + (e.target.checked ? 1 : 0));
 $('theme').onchange = e => send('theme ' + e.target.value);
 $('syncTime').onclick = syncTime;
+for (const id of ['eyeAuto', 'eyeCol', 'pupAuto', 'pupCol', 'pupSz', 'eyeSz', 'glintSel']) $(id).oninput = $(id).onchange = sendEyeOpt;
+$('eyeReset').onclick = () => { $('eyeAuto').checked = $('pupAuto').checked = true; $('pupSz').value = $('eyeSz').value = 100; $('glintSel').value = 0; sendEyeOpt(); };
 $('galUp').onclick = () => galUpload($('galFiles').files);
 $('galDelAll').onclick = () => { if (confirm('Удалить все фото с брелока?')) galDelete([...galUsed]); };
 galRender();

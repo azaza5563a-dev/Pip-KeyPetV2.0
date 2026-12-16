@@ -1,4 +1,5 @@
 #include "face.h"
+#include "fxlut.h"
 #include <math.h>
 #include <stdbool.h>
 #include <string.h>
@@ -568,6 +569,175 @@ void (*face_parallel)(void (*job)(void *ctx, int y0, int y1), void *ctx, int y0,
 void (*face_start)(face_t *f, uint16_t *buf, int w, int h);
 volatile int face_busy;
 
+
+/* ---------- effects over the finished eyes (face_fx_t): the shapes an ellipsoid with a pupil cannot make ----------
+   They are stamped after all the rows are done, with 8-bit antialiasing, on the buffer as it is (byte-swapped or not).
+   fx_extend widens the box a frame paints and clears, so a drip or a sparkle outside the eye is wiped by the next frame. */
+enum { FXC_ANY, FXC_EYE, FXC_BLACK }; /* where a stamp may land: anywhere; only on the eye's own pixels; only on the black around it */
+
+static inline uint16_t fx_get(const frame_t *fr, int x, int y) { return swap_if(fr->buf[y * fr->w + x], fr->f->swapped); }
+
+static inline uint16_t fx_blend(uint16_t d, uint16_t s, int a) /* a: 0..255 of s over d */
+{
+    int dr = d >> 11, dg = (d >> 5) & 63, db = d & 31, sr = s >> 11, sg = (s >> 5) & 63, sb = s & 31;
+    return (uint16_t)(((dr + ((sr - dr) * a + (a >> 1)) / 255) << 11) | ((dg + ((sg - dg) * a + (a >> 1)) / 255) << 5) | (db + ((sb - db) * a + (a >> 1)) / 255));
+}
+
+static inline void fx_px(const frame_t *fr, int x, int y, uint16_t c, int a, int clip)
+{
+    if (a <= 0 || x < 0 || y < 0 || x >= fr->w || y >= fr->h) return;
+    uint16_t d = fx_get(fr, x, y);
+    if ((clip == FXC_EYE && d == 0) || (clip == FXC_BLACK && d != 0)) return;
+    fr->buf[y * fr->w + x] = swap_if(a >= 255 ? c : fx_blend(d, c, a), fr->f->swapped);
+}
+
+/* a round dot, the antialiasing linear in the squared distance (no square roots) */
+static void fx_disc(const frame_t *fr, float cx, float cy, float r, uint16_t c, int clip)
+{
+    float in = fmaxf(r - 0.6f, 0), out = r + 0.6f, in2 = in * in, out2 = out * out;
+    for (int y = (int)floorf(cy - out); y <= (int)ceilf(cy + out); y++)
+        for (int x = (int)floorf(cx - out); x <= (int)ceilf(cx + out); x++) {
+            float dx = x + 0.5f - cx, dy = y + 0.5f - cy, d2 = dx * dx + dy * dy;
+            if (d2 >= out2) continue;
+            fx_px(fr, x, y, c, d2 <= in2 ? 255 : (int)(255 * (out2 - d2) / (out2 - in2)), clip);
+        }
+}
+
+/* a baked shape (fxlut.h): its circumradius R px, centred on (cx, cy), bilinear */
+static void fx_lut(const frame_t *fr, const uint8_t *lut, float cx, float cy, float R, uint16_t c, int clip)
+{
+    if (R < 1.5f) return;
+    float k = 30.0f / R;
+    for (int y = (int)floorf(cy - R) - 1; y <= (int)ceilf(cy + R) + 1; y++) {
+        float v = (y + 0.5f - cy) * k + FXN * 0.5f - 0.5f;
+        if (v < 0 || v >= FXN - 1) continue;
+        int iy = (int)v, wy = (int)((v - iy) * 256);
+        for (int x = (int)floorf(cx - R) - 1; x <= (int)ceilf(cx + R) + 1; x++) {
+            float u = (x + 0.5f - cx) * k + FXN * 0.5f - 0.5f;
+            if (u < 0 || u >= FXN - 1) continue;
+            int ix = (int)u, wx = (int)((u - ix) * 256);
+            const uint8_t *q = lut + iy * FXN + ix;
+            int top = q[0] * (256 - wx) + q[1] * wx, bot = q[FXN] * (256 - wx) + q[FXN + 1] * wx;
+            int a = (top * (256 - wy) + bot * wy) >> 16;
+            if (a) fx_px(fr, x, y, c, a, clip);
+        }
+    }
+}
+
+/* an Archimedean spiral line of `turns` turns out to radius R, turned by rot */
+static void fx_spiral(const frame_t *fr, float cx, float cy, float R, float turns, float thick, float rot, uint16_t c)
+{
+    float th_max = turns * 6.2831853f, th = 0.5f;
+    while (th < th_max) {
+        float r = R * th / th_max, a = th + rot;
+        fx_disc(fr, cx + cosf(a) * r, cy + sinf(a) * r, thick * 0.5f, c, FXC_EYE);
+        th += fmaxf(1.4f, thick * 0.3f) / fmaxf(r, 6.0f); /* about 1.4 px or a third of the line along the curve */
+    }
+}
+
+/* melting: three drips run down from the lower edge, one after another stretching, and a drop leaves the tip */
+static void fx_drips(const frame_t *fr, int i)
+{
+    const face_t *f = fr->f;
+    const eye_t *e = &f->eye[i];
+    const eye_setup_t *s = &fr->eye[i];
+    static const float xs[3] = {-0.5f, -0.02f, 0.46f}, ph[3] = {0.05f, 0.40f, 0.74f}, rt[3] = {1.0f, 0.77f, 1.18f};
+    float rw = fmaxf(4.0f, s->ext_x * 0.12f);
+    for (int k = 0; k < 3; k++) {
+        float x0 = e->x + xs[k] * s->ext_x;
+        int xi = (int)x0, yb = -1;
+        if (xi < 0 || xi >= fr->w) continue;
+        for (int y = mini(fr->h - 1, (int)(e->y + s->ext_y) + 3); y > (int)e->y; y--)
+            if (fx_get(fr, xi, y) != 0) { yb = y; break; } /* the eye's lower edge in this column */
+        if (yb < 0) continue;
+        uint16_t c = f->color;
+        float t = fmodf(f->fx.ms * 0.00036f * rt[k] + ph[k], 1.0f);
+        float len = 8 + 52 * t * t, rd = rw * (1 - 0.3f * t), y0 = yb - 8.0f, y1 = yb + len;
+        float dt = (t - 0.8f) / 0.2f, dy = 0, dr = 0;
+        if (dt > 0) dy = y1 + 6 + dt * 34, dr = rw * 0.75f * (1 - 0.6f * dt); /* the drop that has left */
+        int ya = (int)y0, yz = (int)(dr > 0 ? dy + dr : y1 + rd) + 2;
+        for (int y = ya; y <= yz; y++)
+            for (int x = (int)(x0 - rw - 2); x <= (int)(x0 + rw + 2); x++) {
+                float px = x + 0.5f - x0, py = y + 0.5f, cy = py < y0 ? y0 : py > y1 ? y1 : py;
+                float a = 0.5f - (sqrtf(px * px + (py - cy) * (py - cy)) - rd);
+                if (dr > 0) a = fmaxf(a, 0.5f - (sqrtf(px * px + (py - dy) * (py - dy)) - dr));
+                fx_px(fr, x, y, c, (int)(255 * clamp01(a)), FXC_ANY);
+            }
+    }
+}
+
+static inline uint32_t fx_rnd(uint32_t *seed) { return (*seed = *seed * 1664525u + 1013904223u) >> 16; }
+
+/* glitch: a few bands of rows slide sideways, new ones every ~120 ms */
+static void fx_glitch(const frame_t *fr, int i)
+{
+    static uint16_t row[MAX_W];
+    face_rect_t r = fr->eye[i].r;
+    uint32_t seed = (fr->f->fx.ms / 120) * 2654435761u + (uint32_t)i * 40503u + 17u;
+    int n = r.x2 - r.x1 + 1, bands = 3 + (int)(fx_rnd(&seed) % 3);
+    for (int b = 0; b < bands; b++) {
+        int hgt = 3 + (int)(fx_rnd(&seed) % 11), span = r.y2 - r.y1 - hgt;
+        int pos = (int)fx_rnd(&seed), dx = (fx_rnd(&seed) & 1 ? 1 : -1) * (5 + (int)(fx_rnd(&seed) % 19));
+        if (span <= 0 || n <= 0) continue;
+        for (int y = r.y1 + pos % span; y < r.y1 + pos % span + hgt; y++) {
+            uint16_t *p = fr->buf + (size_t)y * fr->w + r.x1;
+            memcpy(row, p, (size_t)n * sizeof *row);
+            for (int x = 0; x < n; x++) p[x] = x - dx >= 0 && x - dx < n ? row[x - dx] : 0;
+        }
+    }
+    /* and black bars cut through the shifted eye: without them a shift of white over white shows only at the edge */
+    int bars = 2 + (int)(fx_rnd(&seed) % 3);
+    for (int b = 0; b < bars; b++) {
+        int by = r.y1 + (int)(fx_rnd(&seed) % (uint32_t)maxi(1, r.y2 - r.y1 - 4)), bh = 2 + (int)(fx_rnd(&seed) % 4);
+        int bx = r.x1 + (int)(fx_rnd(&seed) % (uint32_t)maxi(1, n - 40)), bw = 24 + (int)(fx_rnd(&seed) % 50);
+        for (int y = by; y < by + bh && y <= r.y2; y++)
+            for (int x = bx; x < bx + bw && x <= r.x2; x++) fx_px(fr, x, y, 0, 255, FXC_EYE);
+    }
+}
+
+/* the box an eye's effect needs, over what the eye alone needs */
+static face_rect_t fx_extend(const face_t *f, int i, const eye_setup_t *s, int w, int h)
+{
+    face_rect_t r = s->r;
+    switch (f->fx.kind) {
+    case FX_SHINE: r.y1 -= (int)(s->ext_y * 0.6f) + 14; if (i) r.x2 += (int)(s->ext_x * 0.45f) + 16; else r.x1 -= (int)(s->ext_x * 0.45f) + 16; break;
+    case FX_DRIP: r.y2 += 100, r.x1 -= 6, r.x2 += 6; break;
+    case FX_GLITCH: r.x1 -= 30, r.x2 += 30; break;
+    default: break;
+    }
+    r.x1 = maxi(0, r.x1), r.y1 = maxi(0, r.y1), r.x2 = mini(w - 1, r.x2), r.y2 = mini(h - 1, r.y2);
+    if (r.x2 - r.x1 >= MAX_W) r.x2 = r.x1 + MAX_W - 1;
+    return r;
+}
+
+static void fx_paint(const frame_t *fr)
+{
+    const face_t *f = fr->f;
+    const face_fx_t *x = &f->fx;
+    for (int i = 0; i < 2; i++) {
+        const eye_t *e = &f->eye[i];
+        const eye_setup_t *s = &fr->eye[i];
+        if (e->h < 12 || e->w < 12) continue; /* shut */
+        float emin = fminf(s->ext_x, s->ext_y), pcx = (s->pupil.x1 + s->pupil.x2) * 0.5f, pcy = (s->pupil.y1 + s->pupil.y2) * 0.5f;
+        switch (x->kind) {
+        case FX_SPIRAL: fx_spiral(fr, e->x, e->y, emin * 0.9f, 2.6f, fmaxf(2.4f, emin * 0.085f), (i ? -1.0f : 1.0f) * fmodf((float)x->ms * 0.0022f, 6.2831853f), x->color); break;
+        case FX_STAR4: fx_lut(fr, fx_lut_star4, pcx, pcy, emin * clamp01(e->pw * 2.0f + 0.05f) * 0.95f + 4, x->color, FXC_EYE); break;
+        case FX_STAR5: fx_lut(fr, fx_lut_star5, pcx, pcy, emin * fminf(0.8f, fmaxf(0.35f, e->pw * 1.5f)), x->color, FXC_EYE); break;
+        case FX_SHINE: {
+            float R = emin * fminf(0.95f, fmaxf(0.5f, e->pw * 2.2f)) * (1 + 0.06f * sinf(x->ms * 0.005f + i));
+            fx_lut(fr, fx_lut_star4, pcx, pcy, R, x->color, FXC_EYE);
+            fx_lut(fr, fx_lut_star4, pcx + R * 0.72f, pcy + R * 0.6f, R * 0.22f, x->color, FXC_EYE);
+            float sx = e->x + (i ? 1 : -1) * s->ext_x * 0.78f, sy = e->y - s->ext_y;
+            fx_lut(fr, fx_lut_star4, sx, sy, 11 * (1 + 0.15f * sinf(x->ms * 0.006f + i * 2)), f->color, FXC_BLACK);
+            break;
+        }
+        case FX_DRIP: fx_drips(fr, i); break;
+        case FX_GLITCH: fx_glitch(fr, i); break;
+        default: break;
+        }
+    }
+}
+
 face_rect_t face_draw(face_t *f, uint16_t *buf, int w, int h)
 {
     static frame_t fr; /* one frame at a time */
@@ -580,6 +750,7 @@ face_rect_t face_draw(face_t *f, uint16_t *buf, int w, int h)
         float rx, ry, cx, cy;
         f->drawn[2 + i] = fr.blush ? blush_rect(&f->eye[i], w, h, &rx, &ry, &cx, &cy) : none;
         eye_prepare(f, &f->eye[i], w, h, &fr.eye[i]);
+        if (f->fx.kind) fr.eye[i].r = fx_extend(f, i, &fr.eye[i], w, h);
         f->drawn[i] = fr.eye[i].r;
     }
     for (int i = 0; i < 4; i++) dirty = rect_union(dirty, f->drawn[i]);
@@ -587,5 +758,6 @@ face_rect_t face_draw(face_t *f, uint16_t *buf, int w, int h)
     fr.y_start = dirty.y1;
     if (face_parallel) face_parallel(frame_rows, &fr, dirty.y1, dirty.y2 + 1);
     else frame_rows(&fr, dirty.y1, dirty.y2 + 1);
+    if (f->fx.kind) fx_paint(&fr);
     return dirty;
 }

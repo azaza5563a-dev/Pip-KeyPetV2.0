@@ -56,29 +56,69 @@ int main(void)
        every other one keeps its pupils sane and draws something different */
     {
         face_t p = eye(0.1f, 0.1f, 0.5f), q = p;
-        eyestyle_apply(EYES_CLASSIC, &q, 255, 200, 120, 0);
+        eyestyle_apply(EYES_CLASSIC, &q, 255, 200, 120, 0, NULL);
         CHECK(q.color == (uint16_t)((255 & 0xF8) << 8 | (200 & 0xFC) << 3 | 120 >> 3), "classic eyes: colour changed");
-        CHECK(q.pupil_color == 0x18C3 && !memcmp(&q.eye, &p.eye, sizeof p.eye), "classic eyes: not the original");
+        CHECK(q.pupil_color == 0x18C3 && q.fx.kind == FX_NONE && !memcmp(&q.eye, &p.eye, sizeof p.eye), "classic eyes: not the original");
+        eye_opts_t none = {0};
+        face_t q2 = p;
+        eyestyle_apply(EYES_CLASSIC, &q2, 255, 200, 120, 0, &none);
+        CHECK(!memcmp(&q.eye, &q2.eye, sizeof q.eye) && q.color == q2.color, "empty options are the style as it is");
         memset(a, 0, sizeof a);
         face_draw(&p, a, S, S);
         for (int st = 1; st < EYES_COUNT; st++) {
             face_t s2 = eye(0.1f, 0.1f, 0.5f);
             s2.heart_color = 0xFA2F;
-            eyestyle_apply(st, &s2, 255, 255, 255, 0);
+            eyestyle_apply(st, &s2, 255, 255, 255, 0, NULL);
             for (int i = 0; i < 2; i++)
                 CHECK(s2.eye[i].pw >= 0.06f && s2.eye[i].pw <= 1.25f && s2.eye[i].ph >= 0.06f && s2.eye[i].ph <= 1.25f, "eye style: pupil size out of range");
             memset(b, 0, sizeof b);
-            face_draw(&s2, b, S, S);
+            face_rect_t rr = face_draw(&s2, b, S, S);
+            CHECK(rr.x1 >= 0 && rr.y1 >= 0 && rr.x2 < S && rr.y2 < S && rr.x1 <= rr.x2 && rr.y1 <= rr.y2, "eye style: the changed box leaves the screen");
             CHECK(memcmp(a, b, sizeof a), "eye style looks like the classic eyes");
-            /* time changes only the two wandering-colour styles; the rest never flicker */
+            /* time moves the wandering colours and the effects that move; the rest never flicker */
             face_t s3 = eye(0.1f, 0.1f, 0.5f);
             s3.heart_color = 0xFA2F;
-            eyestyle_apply(st, &s3, 255, 255, 255, 4000);
+            eyestyle_apply(st, &s3, 255, 255, 255, 4000, NULL);
             memset(a2, 0, sizeof a2);
             face_draw(&s3, a2, S, S);
-            bool wanders = st == EYES_RAINBOW || st == EYES_GALAXY;
-            CHECK(wanders == (memcmp(b, a2, sizeof b) != 0), wanders ? "a wandering-colour style does not change with time" : "a static eye style depends on time");
+            int fx = eye_styles[st].fx;
+            bool moves = st == EYES_RAINBOW || fx == FX_SPIRAL || fx == FX_SHINE || fx == FX_DRIP || fx == FX_GLITCH;
+            CHECK(moves == (memcmp(b, a2, sizeof b) != 0), moves ? "a moving eye style does not change with time" : "a static eye style depends on time");
+            /* going back to the classic eyes leaves nothing of the effect behind (the box a frame clears covered it) */
+            face_t back = eye(0.1f, 0.1f, 0.5f);
+            memcpy(back.drawn, s2.drawn, sizeof back.drawn);
+            eyestyle_apply(EYES_CLASSIC, &back, 255, 255, 255, 0, NULL);
+            face_draw(&back, b, S, S);
+            CHECK(!memcmp(a, b, sizeof a), "an effect left traces on the screen after the style changed");
         }
+        /* the owner's touches */
+        eye_opts_t big = {.size_pct = 120}, small = {.size_pct = 70}, pup = {.pupil_pct = 150};
+        face_t e1 = eye(0.1f, 0.1f, 0.5f), e2 = e1, e3 = e1;
+        eyestyle_apply(EYES_CLASSIC, &e1, 255, 255, 255, 0, &big);
+        eyestyle_apply(EYES_CLASSIC, &e2, 255, 255, 255, 0, &small);
+        eyestyle_apply(EYES_CLASSIC, &e3, 255, 255, 255, 0, &pup);
+        CHECK(e1.eye[0].w > p.eye[0].w && e2.eye[0].w < p.eye[0].w && e3.eye[0].pw > p.eye[0].pw, "size and pupil options scale the eyes");
+        eye_opts_t col = {.eye_rgb = 0x1000000 | 0x40FF80, .pupil_rgb = 0x1000000 | 0xFF0000, .glint = 1};
+        face_t e4 = eye(0.1f, 0.1f, 0.5f);
+        eyestyle_apply(EYES_CLASSIC, &e4, 255, 255, 255, 0, &col);
+        CHECK(e4.color == EYE_RGB565(0x40, 0xFF, 0x80) && e4.pupil_color == EYE_RGB565(0xFF, 0, 0) && e4.eye[0].glint == 1, "colour and glint options");
+        eye_opts_t noglint = {.glint = 2};
+        face_t e5 = eye(0.1f, 0.1f, 0.5f);
+        eyestyle_apply(EYES_ANIME, &e5, 255, 255, 255, 0, &noglint);
+        CHECK(e5.eye[0].glint == 0, "catchlights can be switched off");
+        face_t e6 = eye(0.1f, 0.1f, 0.5f);
+        eyestyle_apply(EYES_STAR, &e6, 255, 255, 255, 0, &col);
+        CHECK(e6.pupil_color == e6.color && e6.fx.color == EYE_RGB565(0xFF, 0, 0), "where the pupil is hidden, its colour is the effect's ink");
+        /* eyes thrown at the edges of the screen and tiny: no effect writes outside the buffer (the address sanitizer's job) */
+        for (int st = 1; st < EYES_COUNT; st++)
+            for (int k = 0; k < 6; k++) {
+                face_t w = eye(0.1f, 0.1f, 0.5f);
+                static const float xs[6] = {10, 40, 233, 430, 460, 233}, ys[6] = {10, 233, 460, 40, 233, 10}, sz[6] = {1.0f, 1.0f, 0.4f, 1.0f, 0.2f, 1.3f};
+                for (int i = 0; i < 2; i++) w.eye[i].x = xs[k] + (i ? 60 : -60), w.eye[i].y = ys[k], w.eye[i].w *= sz[k], w.eye[i].h *= sz[k], w.eye[i].depth *= sz[k];
+                eyestyle_apply(st, &w, 255, 255, 255, (uint32_t)(k * 777), NULL);
+                face_rect_t rr = face_draw(&w, b, S, S);
+                CHECK(rr.x1 >= 0 && rr.y1 >= 0 && rr.x2 < S && rr.y2 < S, "an eye near the edge: the box leaves the screen");
+            }
     }
     puts("face_test ok");
     return 0;

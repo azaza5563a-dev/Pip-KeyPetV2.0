@@ -53,7 +53,7 @@ ok &= check("stays inside the screen", all(e[2] < 231 for e in (left, right, up)
 
 # eye styles (ui/eyestyle.h): each one draws eyes inside the screen, the setting reaches the status, and none is the classic look
 base_img, _ = run("0:I0", 1.0, "eyes0")
-for i in range(14):
+for i in range(21):
     img, st = run(f"0:I{i}", 1.0, f"eyes{i}")
     e = eyes(img)
     ok &= check(f"eye style {i}: drawn inside the screen", st["eyes"] == str(i) and 0 < e[2] < 231, (st.get("eyes"), e))

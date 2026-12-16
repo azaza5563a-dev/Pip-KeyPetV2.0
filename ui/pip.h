@@ -1,5 +1,6 @@
 /* Pip: the character screen. Portable LVGL code, shared by the simulator and the firmware. */
 #pragma once
+#include "eyeopts.h"
 #include "lvgl.h"
 #include <stdbool.h>
 
@@ -36,6 +37,9 @@ bool pip_feature_on(int f);
 void pip_eye_style(int style);             /* eyestyle.h: EYES_*, another look for the same eyes; out of range = classic */
 int pip_eye_style_get(void);
 const char *pip_eye_style_id(int style);
+/* the owner's touches on the eye style (eyestyle.h eye_opts_t): colours, pupil and eye size, catchlights */
+void pip_eye_opts(const eye_opts_t *o);
+void pip_eye_opts_get(eye_opts_t *o);
 void *pip_pet(void); /* the live pet_t (pet.h), for the debug page */
 void pip_dev(bool on);                    /* developer mode: a wireframe of the eyes and a HUD over the face (for filming) */
 bool pip_dev_on(void);

@@ -195,9 +195,15 @@ static void json_str(char *b, size_t n, const char *s) /* a JSON string, quoted,
 static void config(void) /* @C: everything the settings page shows */
 {
     static char b[1600], t[260];
-    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"theme\":%d,\"eyes\":%d,\"utc\":%lld,\"tz\":%d,\"privacy\":%d,\"feat\":[",
+    eye_opts_t eo;
+    char ec[8] = "", pc[8] = ""; /* "" = the style's own, else rrggbb */
+    pip_eye_opts_get(&eo);
+    if (eo.eye_rgb) snprintf(ec, sizeof ec, "%06x", (unsigned)(eo.eye_rgb & 0xFFFFFF));
+    if (eo.pupil_rgb) snprintf(pc, sizeof pc, "%06x", (unsigned)(eo.pupil_rgb & 0xFFFFFF));
+    int n = snprintf(b, sizeof b, "@C {\"ver\":\"%s\",\"power\":%d,\"bright\":%d,\"eco\":%d,\"theme\":%d,\"eyes\":%d,\"eyec\":\"%s\",\"pupc\":\"%s\",\"pups\":%d,\"eyesz\":%d,\"glint\":%d,\"utc\":%lld,\"tz\":%d,\"privacy\":%d,\"feat\":[",
                      esp_app_get_description()->version, pip_power_after(), settings_brightness(), pip_eco_on(), theme_index(),
-                     pip_eye_style_get(), (long long)shell_utc_time(), shell_tz_min(), phone_privacy());
+                     pip_eye_style_get(), ec, pc, eo.pupil_pct ? eo.pupil_pct : 100, eo.size_pct ? eo.size_pct : 100, eo.glint,
+                     (long long)shell_utc_time(), shell_tz_min(), phone_privacy());
     for (int f = 0; f < PIP_F_COUNT; f++) n += snprintf(b + n, sizeof b - n, "%s%d", f ? "," : "", pip_feature_on(f));
     const char *names[3] = {profile.first, profile.last, profile.org}, *keys[3] = {"first", "last", "org"};
     n += snprintf(b + n, sizeof b - n, "]");
@@ -309,6 +315,15 @@ static void command(char *line)
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */
     else if (!strcmp(c, "privacy") && n > 1) phone_set_privacy((int)a1), settings_save();
     else if (!strcmp(c, "time") && n > 1) shell_clock_set(strtoll(arg[1], NULL, 10), n > 2 ? atoi(arg[2]) : shell_tz_min()); /* unix UTC s, zone min */
+    else if (!strcmp(c, "eyeopt") && n > 5) { /* eyeopt <eye rrggbb or -> <pupil rrggbb or -> <pupil %> <eye size %> <glint 0/1/2>, kept by main.c opts_keep */
+        eye_opts_t o = {0};
+        if (arg[1][0] != '-') o.eye_rgb = 0x1000000u | ((uint32_t)strtoul(arg[1], NULL, 16) & 0xFFFFFFu);
+        if (arg[2][0] != '-') o.pupil_rgb = 0x1000000u | ((uint32_t)strtoul(arg[2], NULL, 16) & 0xFFFFFFu);
+        o.pupil_pct = (uint8_t)atoi(arg[3]), o.size_pct = (uint8_t)atoi(arg[4]), o.glint = (uint8_t)atoi(arg[5]);
+        if (o.pupil_pct == 100) o.pupil_pct = 0;
+        if (o.size_pct == 100) o.size_pct = 0;
+        pip_eye_opts(&o);
+    }
     else if (!strcmp(c, "eyes") && n > 1) pip_eye_style((int)a1); /* kept by main.c eyes_keep */
     else if (!strcmp(c, "theme") && n > 1) shell_set_theme((int)a1);                   /* kept by main.c theme_keep */
     else if (!strcmp(c, "demo")) {
